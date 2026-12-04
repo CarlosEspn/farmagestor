@@ -362,6 +362,32 @@ export class ConsultorioService {
     await tx.update(recetas).set({ version, actualizadaEn: sql`now()` }).where(eq(recetas.id, existente.id));
   }
 
+  // ---------- Inventario (solo para ver) ----------
+
+  /** El doctor consulta lo que hay en la farmacia; no puede cambiar nada. Solo productos activos. */
+  inventario(user: SessionUser, buscar?: string, ver?: string) {
+    const condiciones: SQL[] = [eq(productos.farmaciaId, farmaciaDe(user)), eq(productos.activo, true)];
+    if (ver === 'hay') condiciones.push(sql`${productos.existencia} > 0`);
+    if (ver === 'agotados') condiciones.push(sql`${productos.existencia} <= 0`);
+    const texto = buscar?.trim();
+    if (texto) {
+      const patron = patronSinAcentos(texto);
+      condiciones.push(
+        or(
+          parecido(productos.nombre, patron),
+          parecido(productos.sustanciaActiva, patron),
+          parecido(productos.categoria, patron),
+          eq(productos.codigoBarras, texto.replace(/\s+/g, '')),
+        )!,
+      );
+    }
+    return this.db
+      .select({ ...camposMedicamento, codigoBarras: productos.codigoBarras })
+      .from(productos)
+      .where(and(...condiciones))
+      .orderBy(asc(productos.nombre), asc(productos.concentracion));
+  }
+
   // ---------- Medicamentos (para recetar) ----------
 
   /** Busca en el inventario; primero lo que sí hay. */

@@ -673,8 +673,9 @@ function BuscadorMedicamento({
                 <span className="min-w-0">
                   <span className="block truncate font-semibold text-tinta">{descripcion(p)}</span>
                   <span className="block truncate text-[13px] text-grafito">
-                    {[p.sustanciaActiva, p.categoria].filter(Boolean).join(", ")}
-                    {p.esAntibiotico ? ", antibiótico" : ""}
+                    {[p.sustanciaActiva, p.categoria, p.esAntibiotico && !/antibi/i.test(p.categoria ?? "") ? "antibiótico" : null]
+                      .filter(Boolean)
+                      .join(", ")}
                   </span>
                   {alergia && <span className="block text-[13px] font-semibold text-agotado">Revisa: alergia a {alergia}</span>}
                 </span>

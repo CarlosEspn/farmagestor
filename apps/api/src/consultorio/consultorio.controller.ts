@@ -82,6 +82,13 @@ export class ConsultorioController {
     return this.consultorio.guardarReceta(user, id, dto);
   }
 
+  // ---------- Inventario (solo para ver) ----------
+
+  @Get('inventario')
+  inventario(@CurrentUser() user: SessionUser, @Query('buscar') buscar?: string, @Query('ver') ver?: string) {
+    return this.consultorio.inventario(user, buscar, ver);
+  }
+
   // ---------- Medicamentos ----------
 
   @Get('medicamentos')

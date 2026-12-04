@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { InventarioConsulta } from "@/components/inventario-consulta";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fechaHora, pesos } from "@/lib/dinero";
 import { descripcion, estadoExistencia, type Producto } from "@/lib/productos";
+import { useSesion } from "@/lib/sesion";
 import { useLista } from "@/lib/use-lista";
 import { textoError, useMensaje } from "@/lib/use-mensaje";
 
@@ -19,9 +21,11 @@ const FILTROS: { valor: Filtro; nombre: string }[] = [
 ];
 
 export default function InventarioPage() {
+  const { perfil } = useSesion();
   return (
-    <SoloPara roles={["GERENTE"]}>
-      <Inventario />
+    <SoloPara roles={["GERENTE", "DOCTOR"]}>
+      {/* El doctor solo consulta: ve otra pantalla sin botones para cambiar nada. */}
+      {perfil.rol === "DOCTOR" ? <InventarioConsulta /> : <Inventario />}
     </SoloPara>
   );
 }

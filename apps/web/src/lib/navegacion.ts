@@ -41,6 +41,13 @@ export const SECCIONES: Seccion[] = [
     roles: ["DOCTOR"],
   },
   {
+    // El doctor ve el mismo inventario, pero solo para consultar.
+    href: "/inventario",
+    nombre: "Inventario",
+    descripcion: "Qué medicamentos hay y cuánto, solo para consultar",
+    roles: ["DOCTOR"],
+  },
+  {
     href: "/equipo",
     nombre: "Equipo",
     descripcion: "Crea cuentas para tus cajeros y doctores",

@@ -160,6 +160,24 @@ describe('consultorio', () => {
     assert.equal((await otroDoctor('GET', `/consultorio/medicamentos/${prod.tempra.id}/similares`)).status, 404);
   });
 
+  test('el doctor ve el inventario pero no lo puede cambiar', async () => {
+    const todos = await doctor('GET', '/consultorio/inventario');
+    assert.equal(todos.status, 200);
+    assert.equal(todos.body.length, 6);
+    const agotados = await doctor('GET', '/consultorio/inventario?ver=agotados');
+    assert.deepEqual(agotados.body.map((p) => p.nombre).sort(), ['Naproxeno', 'Tempra']);
+    const hay = await doctor('GET', '/consultorio/inventario?ver=hay&buscar=ANALGESICO');
+    assert.deepEqual(hay.body.map((p) => p.nombre), ['Ibuprofeno', 'Paracetamol 750', 'Paracetamol genérico']);
+    // Los de otra farmacia no aparecen.
+    assert.equal((await otroDoctor('GET', '/consultorio/inventario')).body.length, 0);
+    // Nada de cambios: las rutas del gerente le dicen que no.
+    assert.equal((await doctor('GET', '/productos')).status, 403);
+    assert.equal((await doctor('POST', '/productos', { nombre: 'X', precio: 1 })).status, 403);
+    assert.equal((await doctor('PATCH', `/productos/${prod.ibu.id}`, { precio: 1 })).status, 403);
+    assert.equal((await doctor('POST', `/productos/${prod.ibu.id}/entradas`, { cantidad: 5 })).status, 403);
+    assert.equal((await gerente('GET', '/consultorio/inventario')).status, 403);
+  });
+
   test('consulta con receta: folio por farmacia y versión 1', async () => {
     const mala = await doctor('POST', '/consultorio/consultas', {
       pacienteId: paciente.id,
