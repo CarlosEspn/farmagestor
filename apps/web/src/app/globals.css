@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+/*
+  Paleta tomada de la receta médica: tinta azul sobre papel gris claro.
+  El verde, ámbar y rojo se reservan para el estado de existencias,
+  así nunca se confunden con la marca.
+*/
+@theme {
+  --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-papel: #f2f4f7;
+  --color-tinta: #1b2f5e;
+  --color-tinta-2: #2e4a8c;
+  --color-tinta-suave: #e6ebf5;
+  --color-grafito: #566070;
+  --color-linea: #d6dbe3;
+
+  --color-existe: #1e7a46;
+  --color-minimo: #a86a12;
+  --color-agotado: #b42318;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-papel);
+  color: #1f2633;
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
+}
+
+/* Foco visible para quien usa teclado (muy común en caja). */
+:focus-visible {
+  outline: 2px solid var(--color-tinta-2);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Al imprimir (lista de reabastecer, corte, ticket) solo sale el contenido. */
+@media print {
+  body {
+    background: white;
+  }
+  .no-imprimir {
+    display: none !important;
+  }
+}
+
+/* Títulos de una tabla que se quedan fijos arriba al hacer scroll. */
+.encabezado-fijo th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: white;
+  box-shadow: inset 0 -1px 0 var(--color-linea);
+}
+.encabezado-fijo th:first-child {
+  border-top-left-radius: 10px;
+}
+.encabezado-fijo th:last-child {
+  border-top-right-radius: 10px;
+}
+@media print {
+  .encabezado-fijo th {
+    position: static;
+  }
+}

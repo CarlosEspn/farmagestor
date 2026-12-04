@@ -1,0 +1,133 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { api, urlLogo } from "@/lib/api";
+import type { Ticket } from "@/lib/caja";
+import { fechaHora, nombreFormaPago, pesos } from "@/lib/dinero";
+import { textoError } from "@/lib/use-mensaje";
+
+/**
+ * Ticket para impresora térmica de 80 mm (también sale bien en 58 mm porque el texto se acomoda).
+ * Se abre en otra pestaña y manda a imprimir solo en cuanto carga.
+ */
+export default function TicketPage() {
+  const { id } = useParams<{ id: string }>();
+  const [venta, setVenta] = useState<Ticket | null>(null);
+  const [error, setError] = useState("");
+  const [logoListo, setLogoListo] = useState(false);
+  const impreso = useRef(false);
+
+  useEffect(() => {
+    api<Ticket>(`/caja/ventas/${id}`)
+      .then(setVenta)
+      .catch((e) => setError(textoError(e, "No se pudo cargar el ticket")));
+  }, [id]);
+
+  // Espera al logo (si hay) para que salga impreso; si tarda, imprime de todos modos.
+  useEffect(() => {
+    if (!venta || impreso.current) return;
+    if (venta.farmacia.logoVersion && !logoListo) {
+      const t = setTimeout(() => setLogoListo(true), 1500);
+      return () => clearTimeout(t);
+    }
+    impreso.current = true;
+    const t = setTimeout(() => window.print(), 150);
+    return () => clearTimeout(t);
+  }, [venta, logoListo]);
+
+  if (error) return <p className="p-8 text-center text-agotado">{error}</p>;
+  if (!venta) return <p className="p-8 text-center text-grafito">Cargando ticket…</p>;
+
+  const { farmacia } = venta;
+  const piezas = venta.items.reduce((s, i) => s + i.cantidad, 0);
+
+  return (
+    <div className="flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
+      <style>{`@page { size: 80mm auto; margin: 3mm; }`}</style>
+
+      <div className="no-imprimir flex gap-2">
+        <button
+          onClick={() => window.print()}
+          className="h-10 rounded-md bg-tinta px-4 text-[15px] font-semibold text-white hover:bg-tinta-2"
+        >
+          Imprimir
+        </button>
+        <button
+          onClick={() => window.close()}
+          className="h-10 rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta"
+        >
+          Cerrar
+        </button>
+      </div>
+
+      <article className="w-[72mm] bg-white px-[3mm] py-[4mm] text-[12px] leading-snug text-black shadow-sm print:mx-auto print:w-full print:max-w-[74mm] print:p-0 print:shadow-none">
+        <header className="flex flex-col items-center text-center">
+          {farmacia.logoVersion && (
+            <img
+              src={urlLogo(farmacia.id, farmacia.logoVersion)}
+              alt=""
+              className="mb-1.5 h-14 w-auto object-contain grayscale"
+              onLoad={() => setLogoListo(true)}
+              onError={() => setLogoListo(true)}
+            />
+          )}
+          <p className="text-[15px] font-bold">{farmacia.nombre}</p>
+          {farmacia.direccion && <p>{farmacia.direccion}</p>}
+          {farmacia.telefono && <p>Tel. {farmacia.telefono}</p>}
+        </header>
+
+        <Linea />
+        <div className="flex justify-between">
+          <span>Folio {venta.folio}</span>
+          <span>{fechaHora(venta.creadoEn)}</span>
+        </div>
+        <p>Atendió: {venta.cajero}</p>
+
+        {venta.estado === "CANCELADA" && (
+          <p className="my-2 border-2 border-black py-1 text-center text-[14px] font-bold">VENTA CANCELADA</p>
+        )}
+
+        <Linea />
+        <ul className="flex flex-col gap-1.5">
+          {venta.items.map((item, i) => (
+            <li key={i}>
+              <p>{item.descripcion}</p>
+              <p className="flex justify-between">
+                <span>
+                  {item.cantidad} x {pesos(item.precioUnitario)}
+                </span>
+                <span>{pesos(item.subtotal)}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+
+        <Linea />
+        <p className="flex justify-between text-[15px] font-bold">
+          <span>TOTAL</span>
+          <span>{pesos(venta.total)}</span>
+        </p>
+        <p className="flex justify-between">
+          <span>{nombreFormaPago(venta.formaPago)}</span>
+          <span>{pesos(venta.efectivoRecibido ?? venta.total)}</span>
+        </p>
+        {venta.cambio !== null && (
+          <p className="flex justify-between">
+            <span>Cambio</span>
+            <span>{pesos(venta.cambio)}</span>
+          </p>
+        )}
+        <p className="mt-1">
+          {piezas} {piezas === 1 ? "artículo" : "artículos"}
+        </p>
+
+        <Linea />
+        <p className="text-center">Gracias por su compra</p>
+        <p className="text-center text-[11px]">Conserve su ticket para cualquier aclaración</p>
+      </article>
+    </div>
+  );
+}
+
+const Linea = () => <hr className="my-2 border-0 border-t border-dashed border-black" />;

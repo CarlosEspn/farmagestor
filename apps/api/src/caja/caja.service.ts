@@ -1,0 +1,381 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { SessionUser } from '../auth/session.js';
+import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
+import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
+import {
+  detalleVenta,
+  farmacias,
+  movimientosInventario,
+  productos,
+  registroAntibioticos,
+  turnosCaja,
+  usuarios,
+  ventas,
+} from '../db/schema.js';
+import { versionLogo } from '../farmacias/farmacias.service.js';
+import { patronBusqueda } from '../inventario/inventario.service.js';
+import { hoy, ZONA_HORARIA } from '../suscripcion/fechas.js';
+import type { AbrirTurnoDto, CancelarVentaDto, CerrarTurnoDto, VentaDto } from './caja.schemas.js';
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** Lo que la caja necesita saber de un producto. */
+const columnasCaja = {
+  id: productos.id,
+  nombre: productos.nombre,
+  sustanciaActiva: productos.sustanciaActiva,
+  concentracion: productos.concentracion,
+  presentacion: productos.presentacion,
+  codigoBarras: productos.codigoBarras,
+  precio: productos.precio,
+  existencia: productos.existencia,
+  requiereReceta: productos.requiereReceta,
+  esAntibiotico: productos.esAntibiotico,
+};
+
+/** Nombre que sale en el ticket: "Paracetamol 500 mg tabletas". */
+const descripcionDe = (p: { nombre: string; concentracion: string | null; presentacion: string | null }) =>
+  [p.nombre, p.concentracion, p.presentacion].filter(Boolean).join(' ');
+
+@Injectable()
+export class CajaService {
+  constructor(@Inject(DB) private readonly db: Database) {}
+
+  // ---------- Productos ----------
+
+  async buscarProductos(user: SessionUser, texto: string) {
+    const farmaciaId = farmaciaDe(user);
+    const q = texto.trim();
+    if (!q) return [];
+    const patron = patronBusqueda(q);
+    return this.db
+      .select(columnasCaja)
+      .from(productos)
+      .where(
+        and(
+          eq(productos.farmaciaId, farmaciaId),
+          eq(productos.activo, true),
+          or(
+            eq(productos.codigoBarras, q.replace(/\s+/g, '')),
+            ilike(productos.nombre, patron),
+            ilike(productos.sustanciaActiva, patron),
+          ),
+        ),
+      )
+      // Primero el que coincide exacto con el código, luego por nombre.
+      .orderBy(sql`(${productos.codigoBarras} = ${q.replace(/\s+/g, '')}) desc nulls last`, asc(productos.nombre))
+      .limit(20);
+  }
+
+  // ---------- Turno ----------
+
+  private async turnoAbiertoDe(tx: Database | Tx, user: SessionUser, bloquear = false) {
+    const consulta = tx
+      .select()
+      .from(turnosCaja)
+      .where(and(eq(turnosCaja.usuarioId, user.id), isNull(turnosCaja.cerradoEn)))
+      .limit(1);
+    const [turno] = bloquear ? await consulta.for('update') : await consulta;
+    return turno ?? null;
+  }
+
+  /** Totales del turno: ventas cobradas por forma de pago y efectivo que debería haber. */
+  private async resumenTurno(tx: Database | Tx, turno: typeof turnosCaja.$inferSelect) {
+    const filas = await tx
+      .select({ formaPago: ventas.formaPago, total: sql<string>`coalesce(sum(${ventas.total}), 0)`, cuantas: sql<number>`count(*)::int` })
+      .from(ventas)
+      .where(and(eq(ventas.turnoId, turno.id), eq(ventas.estado, 'PAGADA')))
+      .groupBy(ventas.formaPago);
+    const por = (f: string) => aCentavos(filas.find((x) => x.formaPago === f)?.total ?? 0);
+    const efectivo = por('EFECTIVO');
+    const tarjeta = por('TARJETA');
+    const transferencia = por('TRANSFERENCIA');
+    return {
+      id: turno.id,
+      abiertoEn: turno.abiertoEn,
+      cerradoEn: turno.cerradoEn,
+      fondoInicial: turno.fondoInicial,
+      ventas: filas.reduce((n, x) => n + x.cuantas, 0),
+      efectivo: aPesos(efectivo),
+      tarjeta: aPesos(tarjeta),
+      transferencia: aPesos(transferencia),
+      totalVendido: aPesos(efectivo + tarjeta + transferencia),
+      efectivoEsperado: aPesos(aCentavos(turno.fondoInicial) + efectivo),
+    };
+  }
+
+  async turnoActual(user: SessionUser) {
+    farmaciaDe(user);
+    const turno = await this.turnoAbiertoDe(this.db, user);
+    return turno ? this.resumenTurno(this.db, turno) : null;
+  }
+
+  async abrirTurno(user: SessionUser, dto: AbrirTurnoDto) {
+    try {
+      const [turno] = await this.db
+        .insert(turnosCaja)
+        .values({ farmaciaId: farmaciaDe(user), usuarioId: user.id, fondoInicial: dto.fondoInicial.toFixed(2) })
+        .returning();
+      return this.resumenTurno(this.db, turno);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('Ya tienes un turno abierto');
+      throw error;
+    }
+  }
+
+  /** Corte de caja: se compara lo que debería haber con lo que se contó. */
+  cerrarTurno(user: SessionUser, dto: CerrarTurnoDto) {
+    return this.db.transaction(async (tx) => {
+      const turno = await this.turnoAbiertoDe(tx, user, true);
+      if (!turno) throw new ConflictException('No tienes un turno abierto');
+      const resumen = await this.resumenTurno(tx, turno);
+      const [cerrado] = await tx
+        .update(turnosCaja)
+        .set({
+          cerradoEn: sql`now()`,
+          efectivoEsperado: resumen.efectivoEsperado,
+          efectivoContado: dto.efectivoContado.toFixed(2),
+          notaCierre: dto.nota,
+        })
+        .where(eq(turnosCaja.id, turno.id))
+        .returning();
+      return {
+        ...resumen,
+        cerradoEn: cerrado.cerradoEn,
+        efectivoContado: cerrado.efectivoContado,
+        diferencia: aPesos(aCentavos(dto.efectivoContado) - aCentavos(resumen.efectivoEsperado)),
+        nota: cerrado.notaCierre,
+      };
+    });
+  }
+
+  // ---------- Ventas ----------
+
+  async cobrar(user: SessionUser, dto: VentaDto) {
+    const farmaciaId = farmaciaDe(user);
+
+    // Si el mismo producto viene dos veces se suman las cantidades.
+    const cantidades = new Map<string, number>();
+    for (const item of dto.items) cantidades.set(item.productoId, (cantidades.get(item.productoId) ?? 0) + item.cantidad);
+    const ids = [...cantidades.keys()];
+
+    const ventaId = await this.db.transaction(async (tx) => {
+      const turno = await this.turnoAbiertoDe(tx, user, true);
+      if (!turno) throw new ConflictException('Abre tu turno antes de cobrar');
+
+      // Se bloquean los productos para que dos cajas no vendan la misma última pieza.
+      const filas = await tx
+        .select()
+        .from(productos)
+        .where(and(eq(productos.farmaciaId, farmaciaId), inArray(productos.id, ids)))
+        .orderBy(asc(productos.id))
+        .for('update');
+
+      let totalCentavos = 0;
+      const renglones = ids.map((id) => {
+        const p = filas.find((f) => f.id === id);
+        if (!p || !p.activo) throw new BadRequestException('Uno de los productos ya no está disponible');
+        const cantidad = cantidades.get(id)!;
+        if (p.existencia < cantidad) {
+          throw new ConflictException(`Solo hay ${p.existencia} de ${descripcionDe(p)}`);
+        }
+        const subtotal = aCentavos(p.precio) * cantidad;
+        totalCentavos += subtotal;
+        return { p, cantidad, subtotal };
+      });
+
+      const antibioticos = renglones.filter((r) => r.p.esAntibiotico);
+      if (antibioticos.length > 0 && !dto.receta) {
+        throw new BadRequestException('Para vender antibióticos captura los datos de la receta');
+      }
+
+      let efectivoRecibido: string | null = null;
+      let cambio: string | null = null;
+      if (dto.formaPago === 'EFECTIVO') {
+        if (dto.efectivoRecibido == null) throw new BadRequestException('Escribe con cuánto pagan');
+        const recibido = aCentavos(dto.efectivoRecibido);
+        if (recibido < totalCentavos) throw new BadRequestException('El efectivo recibido no alcanza para el total');
+        efectivoRecibido = aPesos(recibido);
+        cambio = aPesos(recibido - totalCentavos);
+      }
+
+      const [{ folio }] = await tx
+        .update(farmacias)
+        .set({ ultimoFolio: sql`${farmacias.ultimoFolio} + 1` })
+        .where(eq(farmacias.id, farmaciaId))
+        .returning({ folio: farmacias.ultimoFolio });
+
+      const [venta] = await tx
+        .insert(ventas)
+        .values({
+          farmaciaId,
+          folio,
+          turnoId: turno.id,
+          usuarioId: user.id,
+          total: aPesos(totalCentavos),
+          formaPago: dto.formaPago,
+          efectivoRecibido,
+          cambio,
+        })
+        .returning({ id: ventas.id });
+
+      for (const { p, cantidad, subtotal } of renglones) {
+        await tx.insert(detalleVenta).values({
+          ventaId: venta.id,
+          productoId: p.id,
+          descripcion: descripcionDe(p),
+          cantidad,
+          precioUnitario: p.precio,
+          subtotal: aPesos(subtotal),
+        });
+        const [actualizado] = await tx
+          .update(productos)
+          .set({ existencia: sql`${productos.existencia} - ${cantidad}` })
+          .where(eq(productos.id, p.id))
+          .returning({ existencia: productos.existencia });
+        await tx.insert(movimientosInventario).values({
+          farmaciaId,
+          productoId: p.id,
+          tipo: 'VENTA',
+          cantidad: -cantidad,
+          existenciaDespues: actualizado.existencia,
+          motivo: `Venta folio ${folio}`,
+          ventaId: venta.id,
+          usuarioId: user.id,
+        });
+      }
+
+      for (const { p, cantidad } of antibioticos) {
+        await tx.insert(registroAntibioticos).values({
+          farmaciaId,
+          ventaId: venta.id,
+          productoId: p.id,
+          cantidad,
+          medicoNombre: dto.receta!.medicoNombre,
+          medicoCedula: dto.receta!.medicoCedula,
+          fechaReceta: dto.receta!.fechaReceta,
+        });
+      }
+      return venta.id;
+    });
+
+    return this.detalle(user, ventaId);
+  }
+
+  /** Todo lo que lleva el ticket. */
+  async detalle(user: SessionUser, ventaId: string) {
+    const farmaciaId = farmaciaDe(user);
+    const [venta] = await this.db
+      .select({
+        id: ventas.id,
+        folio: ventas.folio,
+        creadoEn: ventas.creadoEn,
+        total: ventas.total,
+        formaPago: ventas.formaPago,
+        efectivoRecibido: ventas.efectivoRecibido,
+        cambio: ventas.cambio,
+        estado: ventas.estado,
+        motivoCancelacion: ventas.motivoCancelacion,
+        cajero: usuarios.nombre,
+        farmacia: {
+          id: farmacias.id,
+          nombre: farmacias.nombre,
+          direccion: farmacias.direccion,
+          telefono: farmacias.telefono,
+          logoActualizadoEn: farmacias.logoActualizadoEn,
+        },
+      })
+      .from(ventas)
+      .innerJoin(usuarios, eq(usuarios.id, ventas.usuarioId))
+      .innerJoin(farmacias, eq(farmacias.id, ventas.farmaciaId))
+      .where(and(eq(ventas.id, ventaId), eq(ventas.farmaciaId, farmaciaId)))
+      .limit(1);
+    if (!venta) throw new NotFoundException('No existe esa venta en tu farmacia');
+    const items = await this.db
+      .select({
+        descripcion: detalleVenta.descripcion,
+        cantidad: detalleVenta.cantidad,
+        precioUnitario: detalleVenta.precioUnitario,
+        subtotal: detalleVenta.subtotal,
+      })
+      .from(detalleVenta)
+      .where(eq(detalleVenta.ventaId, ventaId))
+      .orderBy(asc(detalleVenta.descripcion));
+    const { logoActualizadoEn, ...farmacia } = venta.farmacia;
+    return { ...venta, farmacia: { ...farmacia, logoVersion: versionLogo(logoActualizadoEn) }, items };
+  }
+
+  /** Ventas del día. El cajero ve las suyas; el gerente, las de toda la farmacia. */
+  listarVentas(user: SessionUser, dia?: string) {
+    const fecha = dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : hoy();
+    const condiciones = [
+      eq(ventas.farmaciaId, farmaciaDe(user)),
+      sql`(${ventas.creadoEn} at time zone ${ZONA_HORARIA})::date = ${fecha}::date`,
+    ];
+    if (user.rol !== 'GERENTE') condiciones.push(eq(ventas.usuarioId, user.id));
+    return this.db
+      .select({
+        id: ventas.id,
+        folio: ventas.folio,
+        creadoEn: ventas.creadoEn,
+        total: ventas.total,
+        formaPago: ventas.formaPago,
+        estado: ventas.estado,
+        motivoCancelacion: ventas.motivoCancelacion,
+        cajero: usuarios.nombre,
+        piezas: sql<number>`(select coalesce(sum(${detalleVenta.cantidad}), 0)::int from ${detalleVenta} where ${detalleVenta.ventaId} = ${ventas.id})`,
+      })
+      .from(ventas)
+      .innerJoin(usuarios, eq(usuarios.id, ventas.usuarioId))
+      .where(and(...condiciones))
+      .orderBy(desc(ventas.folio));
+  }
+
+  /** Solo el gerente cancela: la venta queda marcada y los productos regresan al inventario. */
+  async cancelarVenta(user: SessionUser, ventaId: string, dto: CancelarVentaDto) {
+    if (user.rol !== 'GERENTE') throw new ForbiddenException('Solo el gerente puede cancelar ventas');
+    const farmaciaId = farmaciaDe(user);
+    await this.db.transaction(async (tx) => {
+      const [venta] = await tx
+        .select()
+        .from(ventas)
+        .where(and(eq(ventas.id, ventaId), eq(ventas.farmaciaId, farmaciaId)))
+        .for('update');
+      if (!venta) throw new NotFoundException('No existe esa venta en tu farmacia');
+      if (venta.estado === 'CANCELADA') throw new ConflictException('Esa venta ya estaba cancelada');
+
+      await tx
+        .update(ventas)
+        .set({ estado: 'CANCELADA', canceladaEn: sql`now()`, canceladaPor: user.id, motivoCancelacion: dto.motivo })
+        .where(eq(ventas.id, venta.id));
+
+      const items = await tx.select().from(detalleVenta).where(eq(detalleVenta.ventaId, venta.id));
+      for (const item of items) {
+        const [actualizado] = await tx
+          .update(productos)
+          .set({ existencia: sql`${productos.existencia} + ${item.cantidad}` })
+          .where(eq(productos.id, item.productoId))
+          .returning({ existencia: productos.existencia });
+        await tx.insert(movimientosInventario).values({
+          farmaciaId,
+          productoId: item.productoId,
+          tipo: 'CANCELACION',
+          cantidad: item.cantidad,
+          existenciaDespues: actualizado.existencia,
+          motivo: `Cancelación folio ${venta.folio}: ${dto.motivo}`,
+          ventaId: venta.id,
+          usuarioId: user.id,
+        });
+      }
+    });
+    return this.detalle(user, ventaId);
+  }
+}

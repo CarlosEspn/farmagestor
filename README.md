@@ -1,0 +1,92 @@
+# FarmaGestor
+
+Punto de venta, inventario y consultas para farmacias. Una sola app web donde cada farmacia trabaja por separado.
+
+## Lo que ya funciona (etapas 0 a 3)
+
+- Inicio de sesión con usuario y contraseña. Cada rol ve solo su menú y el servidor revisa los permisos.
+- Admin: farmacias, gerentes, suscripciones (incluida la ilimitada) y bloqueo automático al vencer.
+- Gerente: su equipo (cajeros y doctores), inventario, Por reabastecer con recomendación y Excel, ventas y cancelaciones.
+- Caja (gerente y cajero): turno, cobro con lector de código de barras, ticket, ventas del día y corte.
+- Consultas (doctor) aparece como "en construcción" hasta su etapa.
+
+## Requisitos
+
+- Node.js 22 o más nuevo (`node -v` para revisar).
+- No necesitas instalar PostgreSQL ni Docker: `npm run dev` levanta una base de datos local.
+- Abre la terminal normal, no "como administrador": PostgreSQL no arranca con permisos de administrador.
+- OneDrive intenta sincronizar `node_modules` (miles de archivos) y puede trabar `npm install`. Lo mejor es mover esta carpeta fuera de OneDrive (por ejemplo a `C:\Users\carlo\source\FarmaGestor`) o pausar la sincronización mientras trabajas.
+
+## Cómo correrlo
+
+En una terminal, dentro de esta carpeta:
+
+```
+npm install
+npm run dev
+```
+
+La primera vez tarda un poco porque descarga los paquetes y crea la base de datos. Luego abre http://localhost:3000.
+
+Para detenerlo, presiona Ctrl + C en la terminal.
+
+## Usuarios de prueba
+
+Se crean solos la primera vez. La primera vez que corres `npm run dev` también se crea `apps/api/.env` a partir de `apps/api/.env.example`; ahí están sus contraseñas (`SEED_ADMIN_PASSWORD` y `SEED_GERENTE_PASSWORD`).
+
+| Usuario | Rol |
+| --- | --- |
+| admin | Administrador de la plataforma |
+| gerente | Gerente de la "Farmacia de prueba" |
+
+## Dónde está cada cosa
+
+```
+apps/web     Pantallas (Next.js)
+apps/api     Servidor (NestJS) y base de datos (Drizzle + PostgreSQL)
+  src/db/schema.ts   Tablas
+  drizzle/           Cambios a la base (migraciones)
+scripts/db.mjs       Base de datos local para desarrollo
+```
+
+La base de datos local se guarda en tu carpeta de usuario (`.farmagestor/pgdata`), fuera de OneDrive.
+
+## Comandos útiles
+
+| Comando | Para qué |
+| --- | --- |
+| `npm run dev` | Base de datos, servidor y pantallas juntos |
+| `npm test` | Pruebas del servidor (con `npm run db` corriendo en otra terminal) |
+| `npm run db:generate -w api` | Crear la migración después de cambiar `schema.ts` |
+| `npm run build` | Compilar todo para producción |
+
+## Puertos
+
+- 3000: pantallas
+- 4000: servidor
+- 5433: base de datos local
+
+## Subir a Vercel (para pruebas)
+
+Son dos proyectos de Vercel que salen del mismo repositorio de GitHub: uno para el servidor y otro para las pantallas.
+
+**1. Servidor (API)**
+
+- En Vercel: Add New > Project > elige el repositorio > Root Directory: `apps/api`.
+- Variables (Environment Variables):
+  - `JWT_SECRET`: una clave larga al azar (mínimo 32 caracteres). Se genera con:
+    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`
+  - `SEED_ADMIN_PASSWORD`: la contraseña del admin en internet (mínimo 12 caracteres). No uses la de tu compu.
+- Deploy. La primera vez falla con "Falta DATABASE_URL": es normal.
+- En el proyecto: Storage > Create Database > Neon (plan gratis) > conéctala al proyecto.
+- Deployments > los tres puntos del último > Redeploy. Al desplegar se aplican las migraciones y se crea el admin.
+
+**2. Pantallas (web)**
+
+- Add New > Project > el mismo repositorio > Root Directory: `apps/web`.
+- Variable `API_URL`: el dominio del proyecto del servidor, por ejemplo `https://farmagestor-api.vercel.app` (sin `/` al final).
+- Deploy y entra con el usuario `admin`.
+
+Cada vez que subas cambios a GitHub (`git push`), Vercel vuelve a desplegar los dos solo.
+Si cambias `API_URL`, hay que hacer Redeploy de las pantallas.
+

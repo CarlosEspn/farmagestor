@@ -1,0 +1,27 @@
+{
+  "name": "farmagestor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Punto de venta, inventario y consultas para farmacias",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "predev": "node scripts/setup-env.mjs",
+    "dev": "concurrently -k -n db,api,web -c blue,green,magenta \"npm:db\" \"npm:dev:api\" \"npm:dev:web\"",
+    "predb": "node scripts/setup-env.mjs",
+    "db": "node scripts/db.mjs",
+    "db:studio": "npm run db:studio -w api",
+    "dev:api": "npm run start:dev -w api",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w api && npm run build -w web",
+    "test": "npm run test -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "embedded-postgres": "18.7.0-beta.19"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

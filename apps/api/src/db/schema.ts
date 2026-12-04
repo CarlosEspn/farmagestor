@@ -1,0 +1,267 @@
+import {
+  boolean,
+  check,
+  customType,
+  date,
+  index,
+  integer,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+
+export const ROLES = ['ADMIN', 'GERENTE', 'CAJERO', 'DOCTOR'] as const;
+export type Rol = (typeof ROLES)[number];
+
+/** Roles que trabajan dentro de una farmacia (todos menos el admin de la plataforma). */
+export const ROLES_FARMACIA = ['GERENTE', 'CAJERO', 'DOCTOR'] as const;
+export type RolFarmacia = (typeof ROLES_FARMACIA)[number];
+
+export const rolEnum = pgEnum('rol', ROLES);
+
+/** Bytes de un archivo guardados en la base (se usa para el logo). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+export const farmacias = pgTable('farmacias', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nombre: text('nombre').notNull(),
+  direccion: text('direccion'),
+  telefono: text('telefono'),
+  activa: boolean('activa').notNull().default(true),
+  // El logo va en la base y no en el disco, para poder mudar la app sin perderlo.
+  logo: bytea('logo'),
+  logoTipo: text('logo_tipo'),
+  logoActualizadoEn: timestamp('logo_actualizado_en', { withTimezone: true }),
+  // Primer día en que la farmacia ya no puede entrar si no renueva. null = nunca se suspende sola.
+  venceEl: date('vence_el', { mode: 'string' }),
+  // Último número de venta usado; cada farmacia lleva su propio folio.
+  ultimoFolio: integer('ultimo_folio').notNull().default(0),
+  creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const usuarios = pgTable(
+  'usuarios',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // El admin de la plataforma es el único usuario sin farmacia.
+    farmaciaId: uuid('farmacia_id').references(() => farmacias.id),
+    nombre: text('nombre').notNull(),
+    usuario: text('usuario').notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    rol: rolEnum('rol').notNull(),
+    activo: boolean('activo').notNull().default(true),
+    // Datos que se imprimen en la receta (solo doctores).
+    cedula: text('cedula'),
+    institucionCedula: text('institucion_cedula'),
+    especialidad: text('especialidad'),
+    domicilioConsultorio: text('domicilio_consultorio'),
+    telefonoConsultorio: text('telefono_consultorio'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index('usuarios_farmacia_idx').on(t.farmaciaId)],
+);
+
+/** PAGO: se registró que pagaron. AJUSTE: el admin cambió la fecha a mano. */
+export const tipoPagoEnum = pgEnum('tipo_pago', ['PAGO', 'AJUSTE']);
+
+/** Historial de pagos y cambios de vencimiento de cada farmacia. */
+export const pagos = pgTable(
+  'pagos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    tipo: tipoPagoEnum('tipo').notNull(),
+    meses: integer('meses'),
+    venceAntes: date('vence_antes', { mode: 'string' }),
+    venceDespues: date('vence_despues', { mode: 'string' }),
+    monto: numeric('monto', { precision: 10, scale: 2 }),
+    nota: text('nota'),
+    registradoPor: uuid('registrado_por').references(() => usuarios.id),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    // Un pago no se borra: si hubo devolución se marca como cancelado y deja de contar.
+    canceladoEn: timestamp('cancelado_en', { withTimezone: true }),
+    canceladoPor: uuid('cancelado_por').references(() => usuarios.id),
+    motivoCancelacion: text('motivo_cancelacion'),
+  },
+  (t) => [index('pagos_farmacia_idx').on(t.farmaciaId)],
+);
+
+// ---------------- Inventario ----------------
+
+export const productos = pgTable(
+  'productos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    nombre: text('nombre').notNull(), // nombre comercial
+    sustanciaActiva: text('sustancia_activa'),
+    concentracion: text('concentracion'), // 500 mg
+    presentacion: text('presentacion'), // tabletas, suspensión…
+    categoria: text('categoria'),
+    codigoBarras: text('codigo_barras'),
+    precio: numeric('precio', { precision: 10, scale: 2 }).notNull(),
+    existencia: integer('existencia').notNull().default(0),
+    stockMinimo: integer('stock_minimo').notNull().default(5),
+    requiereReceta: boolean('requiere_receta').notNull().default(false),
+    esAntibiotico: boolean('es_antibiotico').notNull().default(false),
+    activo: boolean('activo').notNull().default(true),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index('productos_farmacia_idx').on(t.farmaciaId),
+    // Un código de barras no se repite dentro de la misma farmacia.
+    uniqueIndex('productos_codigo_unico')
+      .on(t.farmaciaId, t.codigoBarras)
+      .where(sql`${t.codigoBarras} is not null`),
+    check('productos_existencia_no_negativa', sql`${t.existencia} >= 0`),
+  ],
+);
+
+/** ALTA: existencia inicial. ENTRADA: llegó mercancía. AJUSTE: conteo. VENTA / CANCELACION: caja. */
+export const tipoMovimientoEnum = pgEnum('tipo_movimiento', ['ALTA', 'ENTRADA', 'AJUSTE', 'VENTA', 'CANCELACION']);
+
+export const movimientosInventario = pgTable(
+  'movimientos_inventario',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    productoId: uuid('producto_id')
+      .notNull()
+      .references(() => productos.id),
+    tipo: tipoMovimientoEnum('tipo').notNull(),
+    cantidad: integer('cantidad').notNull(), // positiva entra, negativa sale
+    existenciaDespues: integer('existencia_despues').notNull(),
+    motivo: text('motivo'),
+    ventaId: uuid('venta_id'),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('movimientos_producto_idx').on(t.productoId)],
+);
+
+// ---------------- Caja ----------------
+
+export const turnosCaja = pgTable(
+  'turnos_caja',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    fondoInicial: numeric('fondo_inicial', { precision: 10, scale: 2 }).notNull(),
+    abiertoEn: timestamp('abierto_en', { withTimezone: true }).notNull().defaultNow(),
+    cerradoEn: timestamp('cerrado_en', { withTimezone: true }),
+    efectivoEsperado: numeric('efectivo_esperado', { precision: 10, scale: 2 }),
+    efectivoContado: numeric('efectivo_contado', { precision: 10, scale: 2 }),
+    notaCierre: text('nota_cierre'),
+  },
+  (t) => [
+    index('turnos_farmacia_idx').on(t.farmaciaId),
+    // Cada persona solo puede tener un turno abierto a la vez.
+    uniqueIndex('turnos_uno_abierto').on(t.usuarioId).where(sql`${t.cerradoEn} is null`),
+  ],
+);
+
+export const formaPagoEnum = pgEnum('forma_pago', ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA']);
+export const estadoVentaEnum = pgEnum('estado_venta', ['PAGADA', 'CANCELADA']);
+
+export const ventas = pgTable(
+  'ventas',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    folio: integer('folio').notNull(),
+    turnoId: uuid('turno_id')
+      .notNull()
+      .references(() => turnosCaja.id),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id),
+    total: numeric('total', { precision: 10, scale: 2 }).notNull(),
+    formaPago: formaPagoEnum('forma_pago').notNull(),
+    efectivoRecibido: numeric('efectivo_recibido', { precision: 10, scale: 2 }),
+    cambio: numeric('cambio', { precision: 10, scale: 2 }),
+    estado: estadoVentaEnum('estado').notNull().default('PAGADA'),
+    canceladaEn: timestamp('cancelada_en', { withTimezone: true }),
+    canceladaPor: uuid('cancelada_por').references(() => usuarios.id),
+    motivoCancelacion: text('motivo_cancelacion'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('ventas_farmacia_idx').on(t.farmaciaId, t.creadoEn),
+    uniqueIndex('ventas_folio_unico').on(t.farmaciaId, t.folio),
+  ],
+);
+
+export const detalleVenta = pgTable(
+  'detalle_venta',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ventaId: uuid('venta_id')
+      .notNull()
+      .references(() => ventas.id),
+    productoId: uuid('producto_id')
+      .notNull()
+      .references(() => productos.id),
+    // Se copia el nombre y precio del momento, por si después cambian.
+    descripcion: text('descripcion').notNull(),
+    cantidad: integer('cantidad').notNull(),
+    precioUnitario: numeric('precio_unitario', { precision: 10, scale: 2 }).notNull(),
+    subtotal: numeric('subtotal', { precision: 10, scale: 2 }).notNull(),
+  },
+  (t) => [index('detalle_venta_idx').on(t.ventaId)],
+);
+
+/** Datos de la receta de cada antibiótico vendido (control que pide la autoridad sanitaria). */
+export const registroAntibioticos = pgTable(
+  'registro_antibioticos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    ventaId: uuid('venta_id')
+      .notNull()
+      .references(() => ventas.id),
+    productoId: uuid('producto_id')
+      .notNull()
+      .references(() => productos.id),
+    cantidad: integer('cantidad').notNull(),
+    medicoNombre: text('medico_nombre').notNull(),
+    medicoCedula: text('medico_cedula').notNull(),
+    fechaReceta: date('fecha_receta', { mode: 'string' }).notNull(),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('antibioticos_farmacia_idx').on(t.farmaciaId, t.creadoEn)],
+);
+
+export type Farmacia = typeof farmacias.$inferSelect;
+export type Usuario = typeof usuarios.$inferSelect;
