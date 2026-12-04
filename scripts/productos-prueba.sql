@@ -7,7 +7,8 @@
 --
 -- Se guardan en la farmacia del gerente con usuario 'gerente'. Si tu
 -- gerente de prueba tiene otro usuario, cámbialo en las DOS partes donde
--- dice usuario = 'gerente'.
+-- dice lower('gerente'). No importan las mayúsculas: la app guarda los
+-- usuarios en minúsculas y el script también los busca así.
 --
 -- Se puede correr varias veces: si un código de barras ya existe en esa
 -- farmacia, ese producto se salta (no se duplica).
@@ -20,7 +21,7 @@
 WITH farmacia AS (
   SELECT farmacia_id AS id, id AS usuario_id
   FROM usuarios
-  WHERE usuario = 'gerente'
+  WHERE usuario = lower('gerente')
   LIMIT 1
 ),
 datos (nombre, sustancia_activa, concentracion, presentacion, categoria, codigo_barras, precio, existencia, stock_minimo, requiere_receta, es_antibiotico, activo) AS (
@@ -175,4 +176,4 @@ WHERE n.existencia > 0;
 -- Para confirmar: cuántos productos tiene ahora esa farmacia.
 SELECT count(*) AS productos_en_la_farmacia
 FROM productos
-WHERE farmacia_id = (SELECT farmacia_id FROM usuarios WHERE usuario = 'gerente' LIMIT 1);
+WHERE farmacia_id = (SELECT farmacia_id FROM usuarios WHERE usuario = lower('gerente') LIMIT 1);
