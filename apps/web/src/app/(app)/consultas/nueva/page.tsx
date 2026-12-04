@@ -21,7 +21,7 @@ import {
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Entrada, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
-import type { Paciente } from "@/lib/consultorio";
+import { errorSignos, type Paciente } from "@/lib/consultorio";
 import { fechaDeMomento } from "@/lib/suscripcion";
 import { textoError } from "@/lib/use-mensaje";
 
@@ -56,7 +56,7 @@ function NuevaConsulta() {
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!paciente) return;
-    const problema = errorReceta(receta);
+    const problema = errorSignos(datos) || errorReceta(receta);
     if (problema) {
       setError(problema);
       return;

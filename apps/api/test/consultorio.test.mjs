@@ -167,6 +167,15 @@ describe('consultorio', () => {
       presionArterial: '120-80',
     });
     assert.equal(mala.status, 400);
+    const alReves = await doctor('POST', '/consultorio/consultas', {
+      pacienteId: paciente.id,
+      motivo: 'Fiebre',
+      presionArterial: '80/120',
+      temperaturaC: 365,
+    });
+    assert.equal(alReves.status, 400);
+    assert.match(alReves.body.message.join(' '), /temperatura debe estar entre 30 y 45/);
+    assert.match(alReves.body.message.join(' '), /primera cifra va más alta/);
 
     const ajena = await doctor('POST', '/consultorio/consultas', {
       pacienteId: paciente.id,

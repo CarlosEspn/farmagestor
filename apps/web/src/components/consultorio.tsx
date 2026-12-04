@@ -5,8 +5,13 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import { Aviso, Boton, Campo, Entrada, Etiqueta, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
+  corregirTemperatura,
   edad,
+  errorSigno,
+  formatoPresion,
   nombreSexo,
+  numeroDe,
+  SIGNOS,
   posibleAlergia,
   precioPorUnidad,
   saleMasBarato,
@@ -293,7 +298,7 @@ export function datosDeConsulta(c: SignosVitales & { motivo: string; exploracion
 
 /** Lo que se manda al servidor: los números vacíos van como null. */
 export function cuerpoConsulta(d: DatosConsulta) {
-  const n = (v: string) => (v.trim() === "" ? null : Number(v));
+  const n = (v: string) => numeroDe(v);
   return {
     motivo: d.motivo,
     pesoKg: n(d.pesoKg),
@@ -311,25 +316,18 @@ export function cuerpoConsulta(d: DatosConsulta) {
 
 /** Índice de masa corporal con una cifra decimal. */
 export function imc(pesoKg: string | number | null, tallaCm: string | number | null): string {
-  const p = Number(pesoKg);
-  const t = Number(tallaCm) / 100;
+  const a = (v: string | number | null) => (typeof v === "string" ? (numeroDe(v) ?? 0) : Number(v));
+  const p = a(pesoKg);
+  const t = a(tallaCm) / 100;
   if (!p || !t) return "";
   return (p / (t * t)).toFixed(1);
 }
 
-const SIGNOS: { campo: keyof DatosConsulta; etiqueta: string; unidad: string; paso?: string; placeholder?: string }[] = [
-  { campo: "pesoKg", etiqueta: "Peso", unidad: "kg", paso: "0.1" },
-  { campo: "tallaCm", etiqueta: "Talla", unidad: "cm" },
-  { campo: "temperaturaC", etiqueta: "Temperatura", unidad: "°C", paso: "0.1" },
-  { campo: "presionArterial", etiqueta: "Presión", unidad: "mmHg", placeholder: "120/80" },
-  { campo: "frecuenciaCardiaca", etiqueta: "Frec. cardiaca", unidad: "lpm" },
-  { campo: "frecuenciaRespiratoria", etiqueta: "Frec. respiratoria", unidad: "rpm" },
-  { campo: "saturacionOxigeno", etiqueta: "Oxigenación", unidad: "%" },
-];
-
 export function CamposConsulta({ datos, onChange }: { datos: DatosConsulta; onChange: (d: DatosConsulta) => void }) {
   const cambiar = (campo: keyof DatosConsulta) => (e: { target: { value: string } }) =>
     onChange({ ...datos, [campo]: e.target.value });
+  // Los errores de un signo se muestran al salir del campo, no mientras escriben.
+  const [revisados, setRevisados] = useState<Set<string>>(new Set());
   const indice = imc(datos.pesoKg, datos.tallaCm);
   return (
     <div className="flex flex-col gap-5">
@@ -341,24 +339,49 @@ export function CamposConsulta({ datos, onChange }: { datos: DatosConsulta; onCh
           Signos vitales <span className="font-normal text-grafito">(los que tomes)</span>
         </legend>
         <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
-          {SIGNOS.map((s) => (
-            <label key={s.campo} className="flex flex-col gap-1">
-              <span className="text-[13px] text-grafito">{s.etiqueta}</span>
-              <span className="flex items-center rounded-md border border-linea bg-white focus-within:border-tinta-2">
-                <input
-                  type={s.campo === "presionArterial" ? "text" : "number"}
-                  inputMode={s.campo === "presionArterial" ? "numeric" : "decimal"}
-                  step={s.paso ?? "1"}
-                  min="0"
-                  value={datos[s.campo]}
-                  onChange={cambiar(s.campo)}
-                  placeholder={s.placeholder}
-                  className="h-10 w-full min-w-0 rounded-md bg-transparent px-3 text-[15px] outline-none"
-                />
-                <span className="pr-3 text-[13px] text-grafito">{s.unidad}</span>
-              </span>
-            </label>
-          ))}
+          {SIGNOS.map((s) => {
+            const esPresion = s.campo === "presionArterial";
+            const error = revisados.has(s.campo) ? errorSigno(s.campo, datos[s.campo]) : "";
+            return (
+              <label key={s.campo} className="flex flex-col gap-1">
+                <span className="text-[13px] text-grafito">{s.etiqueta}</span>
+                <span
+                  className={`flex items-center rounded-md border bg-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-tinta-2 ${
+                    error ? "border-agotado" : "border-linea"
+                  }`}
+                >
+                  {/* Campo de texto (no "number"): así el celular acepta coma o punto y la presión lleva diagonal. */}
+                  <input
+                    type="text"
+                    inputMode={esPresion || !s.decimales ? "numeric" : "decimal"}
+                    autoComplete="off"
+                    value={datos[s.campo]}
+                    onChange={(e) => {
+                      const v = esPresion ? formatoPresion(e.target.value) : e.target.value;
+                      onChange({ ...datos, [s.campo]: v });
+                    }}
+                    onBlur={() => {
+                      if (s.campo === "temperaturaC") {
+                        const corregida = corregirTemperatura(datos.temperaturaC);
+                        if (corregida !== datos.temperaturaC) onChange({ ...datos, temperaturaC: corregida });
+                      }
+                      setRevisados((r) => new Set(r).add(s.campo));
+                    }}
+                    placeholder={esPresion ? "120/80" : undefined}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? `error-${s.campo}` : undefined}
+                    className="h-10 w-full min-w-0 rounded-md bg-transparent px-3 text-[15px] outline-none focus-visible:outline-none"
+                  />
+                  <span className="pr-3 text-[13px] text-grafito">{s.unidad}</span>
+                </span>
+                {error && (
+                  <span id={`error-${s.campo}`} className="text-[12px] font-semibold text-agotado">
+                    {error}
+                  </span>
+                )}
+              </label>
+            );
+          })}
           <div className="flex flex-col gap-1">
             <span className="text-[13px] text-grafito">IMC</span>
             <span className="flex h-10 items-center px-1 text-[15px] font-semibold text-tinta">{indice || "—"}</span>

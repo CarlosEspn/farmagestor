@@ -256,6 +256,84 @@ export function posibleAlergia(alergias: string | null, textoMedicamento: string
   return null;
 }
 
+// ---------- Signos vitales ----------
+
+export type CampoSigno =
+  | "pesoKg"
+  | "tallaCm"
+  | "temperaturaC"
+  | "presionArterial"
+  | "frecuenciaCardiaca"
+  | "frecuenciaRespiratoria"
+  | "saturacionOxigeno";
+
+/** Las mismas reglas que revisa el servidor. */
+export const SIGNOS: { campo: CampoSigno; etiqueta: string; unidad: string; min: number; max: number; decimales: boolean }[] = [
+  { campo: "pesoKg", etiqueta: "Peso", unidad: "kg", min: 0.5, max: 400, decimales: true },
+  { campo: "tallaCm", etiqueta: "Talla", unidad: "cm", min: 20, max: 250, decimales: false },
+  { campo: "temperaturaC", etiqueta: "Temperatura", unidad: "°C", min: 30, max: 45, decimales: true },
+  { campo: "presionArterial", etiqueta: "Presión", unidad: "mmHg", min: 0, max: 0, decimales: false },
+  { campo: "frecuenciaCardiaca", etiqueta: "Frec. cardiaca", unidad: "lpm", min: 20, max: 250, decimales: false },
+  { campo: "frecuenciaRespiratoria", etiqueta: "Frec. respiratoria", unidad: "rpm", min: 5, max: 80, decimales: false },
+  { campo: "saturacionOxigeno", etiqueta: "Oxigenación", unidad: "%", min: 50, max: 100, decimales: false },
+];
+
+/** Número escrito por la persona: acepta coma o punto ("36,5" o "36.5"). null si está vacío, NaN si no es número. */
+export function numeroDe(texto: string): number | null {
+  const t = texto.trim().replace(",", ".");
+  if (t === "") return null;
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
+/**
+ * Pone la diagonal de la presión sola, porque el teclado de números del celular no la tiene:
+ * "12080" → "120/80", "9060" → "90/60". Si empieza con 1 o 2 la primera cifra lleva 3 dígitos.
+ */
+export function formatoPresion(texto: string): string {
+  if (texto.includes("/")) {
+    const [a, b = ""] = texto.split("/");
+    return `${a.replace(/\D/g, "").slice(0, 3)}/${b.replace(/\D/g, "").slice(0, 3)}`;
+  }
+  const d = texto.replace(/\D/g, "").slice(0, 6);
+  const largo = d[0] === "1" || d[0] === "2" ? 3 : 2;
+  return d.length > largo ? `${d.slice(0, largo)}/${d.slice(largo)}` : d;
+}
+
+/** "365" en temperatura casi seguro es 36.5 (se les fue el punto). */
+export function corregirTemperatura(texto: string): string {
+  const n = numeroDe(texto);
+  return n !== null && Number.isInteger(n) && n >= 300 && n <= 450 ? String(n / 10) : texto;
+}
+
+/** Qué está mal en un signo vital, en palabras sencillas. Vacío si está bien o no se llenó. */
+export function errorSigno(campo: CampoSigno, texto: string): string {
+  if (texto.trim() === "") return "";
+  if (campo === "presionArterial") {
+    const m = /^(\d{2,3})\/(\d{2,3})$/.exec(texto.trim());
+    if (!m) return "Escribe las dos cifras, como 120/80";
+    const [alta, baja] = [Number(m[1]), Number(m[2])];
+    if (alta < 50 || alta > 260 || baja < 20 || baja > 160) return "Revisa las cifras, como 120/80";
+    if (alta <= baja) return "La primera cifra va más alta, como 120/80";
+    return "";
+  }
+  const regla = SIGNOS.find((s) => s.campo === campo)!;
+  const n = numeroDe(texto);
+  if (n === null) return "";
+  if (Number.isNaN(n)) return "Escribe solo el número";
+  if (!regla.decimales && !Number.isInteger(n)) return "Sin decimales";
+  if (n < regla.min || n > regla.max) return `De ${regla.min} a ${regla.max} ${regla.unidad}`;
+  return "";
+}
+
+/** Primer signo vital mal escrito, para avisar antes de guardar. */
+export function errorSignos(datos: Record<CampoSigno, string>): string {
+  for (const s of SIGNOS) {
+    const e = errorSigno(s.campo, datos[s.campo]);
+    if (e) return `${s.etiqueta}: ${e.charAt(0).toLowerCase()}${e.slice(1)}.`;
+  }
+  return "";
+}
+
 /** Código de barras de la receta impresa: R + folio a 6 cifras (la caja lo reconoce al escanearlo). */
 export const codigoReceta = (folio: number) => `R${String(folio).padStart(6, "0")}`;
 

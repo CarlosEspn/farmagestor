@@ -31,10 +31,12 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-/* Foco visible para quien usa teclado (muy común en caja). */
-:focus-visible {
-  outline: 2px solid var(--color-tinta-2);
-  outline-offset: 2px;
+/* Foco visible para quien usa teclado (muy común en caja). Va en "base" para que una pantalla pueda cambiarlo. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-tinta-2);
+    outline-offset: 2px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

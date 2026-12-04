@@ -25,6 +25,7 @@ import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Etiqueta, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
+  errorSignos,
   imprimirReceta,
   instruccion,
   posibleAlergia,
@@ -147,6 +148,11 @@ function NotaMedica({ consulta, onGuardada, avisar }: { consulta: Consulta; onGu
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
+    const problema = errorSignos(datos);
+    if (problema) {
+      setError(problema);
+      return;
+    }
     setEnviando(true);
     setError("");
     try {

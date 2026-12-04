@@ -75,22 +75,30 @@ export type RecetaDto = z.infer<typeof recetaSchema>;
 
 // ---------- Consulta ----------
 
-const numero = (min: number, max: number, mensaje: string) =>
-  z.number(mensaje).min(min, mensaje).max(max, mensaje);
-const entero = (min: number, max: number, mensaje: string) => numero(min, max, mensaje).int(mensaje);
+// Las mismas reglas están en la pantalla (apps/web/src/lib/consultorio.ts) para avisar antes de guardar.
+const numero = (nombre: string, min: number, max: number, unidad: string) => {
+  const mensaje = `${nombre} debe estar entre ${min} y ${max} ${unidad}`;
+  return z.number(mensaje).min(min, mensaje).max(max, mensaje);
+};
+const entero = (nombre: string, min: number, max: number, unidad: string) =>
+  numero(nombre, min, max, unidad).int(`${nombre} va sin decimales`);
 const presion = z
   .string()
   .trim()
-  .regex(/^\d{2,3}\/\d{2,3}$/, 'Escribe la presión como 120/80');
+  .regex(/^\d{2,3}\/\d{2,3}$/, 'Escribe la presión con sus dos cifras, como 120/80')
+  .refine((p) => {
+    const [alta, baja] = p.split('/').map(Number);
+    return alta >= 50 && alta <= 260 && baja >= 20 && baja <= 160 && alta > baja;
+  }, 'Revisa la presión: la primera cifra va más alta, como 120/80');
 
 const signos = {
-  pesoKg: numero(0.5, 400, 'Revisa el peso (kg)'),
-  tallaCm: entero(20, 250, 'Revisa la talla (cm)'),
-  temperaturaC: numero(30, 45, 'Revisa la temperatura (°C)'),
+  pesoKg: numero('El peso', 0.5, 400, 'kg'),
+  tallaCm: entero('La talla', 20, 250, 'cm'),
+  temperaturaC: numero('La temperatura', 30, 45, '°C'),
   presionArterial: presion,
-  frecuenciaCardiaca: entero(20, 250, 'Revisa la frecuencia cardiaca'),
-  frecuenciaRespiratoria: entero(5, 80, 'Revisa la frecuencia respiratoria'),
-  saturacionOxigeno: entero(50, 100, 'Revisa la saturación de oxígeno (%)'),
+  frecuenciaCardiaca: entero('La frecuencia cardiaca', 20, 250, 'lpm'),
+  frecuenciaRespiratoria: entero('La frecuencia respiratoria', 5, 80, 'rpm'),
+  saturacionOxigeno: entero('La oxigenación', 50, 100, '%'),
 };
 
 export const crearConsultaSchema = z.object({
