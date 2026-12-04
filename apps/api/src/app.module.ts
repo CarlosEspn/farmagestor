@@ -1,6 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module.js';
 import { CajaModule } from './caja/caja.module.js';
+import { ConsultorioModule } from './consultorio/consultorio.module.js';
 import { Public } from './auth/session.js';
 import { DbModule } from './db/db.module.js';
 import { FarmaciasModule } from './farmacias/farmacias.module.js';
@@ -17,7 +18,7 @@ class SaludController {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, FarmaciasModule, UsuariosModule, InventarioModule, CajaModule],
+  imports: [DbModule, AuthModule, FarmaciasModule, UsuariosModule, InventarioModule, CajaModule, ConsultorioModule],
   controllers: [SaludController],
 })
 export class AppModule {}

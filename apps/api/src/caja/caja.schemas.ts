@@ -29,7 +29,13 @@ export const ventaSchema = z.object({
     .max(200, 'Son demasiados productos en una venta'),
   formaPago: z.enum(FORMAS_PAGO, 'Elige la forma de pago'),
   efectivoRecibido: dinero('Escribe con cuánto pagan').optional().nullable(),
-  /** Obligatoria si la venta lleva antibióticos. */
+  /** Si se está surtiendo una receta del consultorio. */
+  recetaId: z
+    .uuid('Receta no válida')
+    .optional()
+    .nullable()
+    .transform((v) => v ?? null),
+  /** Obligatoria si la venta lleva antibióticos (si viene recetaId se toma de ahí). */
   receta: z
     .object({
       medicoNombre: z.string().trim().min(3, 'Escribe el nombre del médico').max(150),

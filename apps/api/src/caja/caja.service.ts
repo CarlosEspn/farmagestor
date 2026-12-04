@@ -11,10 +11,14 @@ import type { SessionUser } from '../auth/session.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
 import {
+  consultas,
   detalleVenta,
   farmacias,
   movimientosInventario,
+  pacientes,
   productos,
+  recetaVersiones,
+  recetas,
   registroAntibioticos,
   turnosCaja,
   usuarios,
@@ -192,8 +196,22 @@ export class CajaService {
         return { p, cantidad, subtotal };
       });
 
+      // Si se surte una receta del consultorio, sus datos sirven para el libro de antibióticos.
+      let datosReceta = dto.receta ?? null;
+      if (dto.recetaId) {
+        const receta = await this.recetaDeFarmacia(tx, farmaciaId, dto.recetaId);
+        if (!receta) throw new BadRequestException('Esa receta no es de tu farmacia');
+        if (!datosReceta && receta.medicoCedula) {
+          datosReceta = {
+            medicoNombre: receta.medicoNombre,
+            medicoCedula: receta.medicoCedula,
+            fechaReceta: receta.fechaReceta,
+          };
+        }
+      }
+
       const antibioticos = renglones.filter((r) => r.p.esAntibiotico);
-      if (antibioticos.length > 0 && !dto.receta) {
+      if (antibioticos.length > 0 && !datosReceta) {
         throw new BadRequestException('Para vender antibióticos captura los datos de la receta');
       }
 
@@ -224,6 +242,7 @@ export class CajaService {
           formaPago: dto.formaPago,
           efectivoRecibido,
           cambio,
+          recetaId: dto.recetaId,
         })
         .returning({ id: ventas.id });
 
@@ -259,9 +278,9 @@ export class CajaService {
           ventaId: venta.id,
           productoId: p.id,
           cantidad,
-          medicoNombre: dto.receta!.medicoNombre,
-          medicoCedula: dto.receta!.medicoCedula,
-          fechaReceta: dto.receta!.fechaReceta,
+          medicoNombre: datosReceta!.medicoNombre,
+          medicoCedula: datosReceta!.medicoCedula,
+          fechaReceta: datosReceta!.fechaReceta,
         });
       }
       return venta.id;
@@ -285,6 +304,7 @@ export class CajaService {
         estado: ventas.estado,
         motivoCancelacion: ventas.motivoCancelacion,
         cajero: usuarios.nombre,
+        recetaFolio: recetas.folio,
         farmacia: {
           id: farmacias.id,
           nombre: farmacias.nombre,
@@ -296,6 +316,7 @@ export class CajaService {
       .from(ventas)
       .innerJoin(usuarios, eq(usuarios.id, ventas.usuarioId))
       .innerJoin(farmacias, eq(farmacias.id, ventas.farmaciaId))
+      .leftJoin(recetas, eq(recetas.id, ventas.recetaId))
       .where(and(eq(ventas.id, ventaId), eq(ventas.farmaciaId, farmaciaId)))
       .limit(1);
     if (!venta) throw new NotFoundException('No existe esa venta en tu farmacia');
@@ -311,6 +332,85 @@ export class CajaService {
       .orderBy(asc(detalleVenta.descripcion));
     const { logoActualizadoEn, ...farmacia } = venta.farmacia;
     return { ...venta, farmacia: { ...farmacia, logoVersion: versionLogo(logoActualizadoEn) }, items };
+  }
+
+  // ---------- Recetas del consultorio ----------
+
+  /** Datos de una receta que la caja necesita para el libro de antibióticos. */
+  private async recetaDeFarmacia(tx: Database | Tx, farmaciaId: string, recetaId: string) {
+    const [receta] = await tx
+      .select({
+        id: recetas.id,
+        folio: recetas.folio,
+        version: recetas.version,
+        medicoNombre: usuarios.nombre,
+        medicoCedula: usuarios.cedula,
+        fechaReceta: sql<string>`(${recetas.actualizadaEn} at time zone ${ZONA_HORARIA})::date::text`,
+      })
+      .from(recetas)
+      .innerJoin(consultas, eq(consultas.id, recetas.consultaId))
+      .innerJoin(usuarios, eq(usuarios.id, consultas.doctorId))
+      .where(and(eq(recetas.id, recetaId), eq(recetas.farmaciaId, farmaciaId)));
+    return receta ?? null;
+  }
+
+  /**
+   * Receta que el doctor hizo en esta farmacia, buscada por su folio (el código de barras impreso),
+   * con lo que hay hoy de cada medicamento para pasarlo al carrito.
+   */
+  async recetaPorFolio(user: SessionUser, folio: number) {
+    const farmaciaId = farmaciaDe(user);
+    const [fila] = await this.db
+      .select({ id: recetas.id })
+      .from(recetas)
+      .where(and(eq(recetas.farmaciaId, farmaciaId), eq(recetas.folio, folio)));
+    if (!fila) throw new NotFoundException(`No existe la receta con folio ${folio} en tu farmacia`);
+    const receta = (await this.recetaDeFarmacia(this.db, farmaciaId, fila.id))!;
+
+    const [datos] = await this.db
+      .select({ paciente: pacientes.nombre, items: recetaVersiones.items })
+      .from(recetas)
+      .innerJoin(consultas, eq(consultas.id, recetas.consultaId))
+      .innerJoin(pacientes, eq(pacientes.id, consultas.pacienteId))
+      .innerJoin(
+        recetaVersiones,
+        and(eq(recetaVersiones.recetaId, recetas.id), eq(recetaVersiones.version, recetas.version)),
+      )
+      .where(eq(recetas.id, receta.id));
+
+    const ids = [...new Set(datos.items.map((i) => i.productoId).filter((x): x is string => !!x))];
+    const actuales = ids.length
+      ? await this.db
+          .select({ ...columnasCaja, activo: productos.activo })
+          .from(productos)
+          .where(and(eq(productos.farmaciaId, farmaciaId), inArray(productos.id, ids)))
+      : [];
+    const surtida = await this.db
+      .select({ folio: ventas.folio, creadoEn: ventas.creadoEn })
+      .from(ventas)
+      .where(and(eq(ventas.recetaId, receta.id), eq(ventas.estado, 'PAGADA')))
+      .orderBy(asc(ventas.creadoEn));
+
+    return {
+      id: receta.id,
+      folio: receta.folio,
+      version: receta.version,
+      fecha: receta.fechaReceta,
+      paciente: datos.paciente,
+      medicoNombre: receta.medicoNombre,
+      medicoCedula: receta.medicoCedula,
+      surtida,
+      items: datos.items.map((i) => {
+        const p = actuales.find((a) => a.id === i.productoId);
+        const { activo, ...producto } = p ?? { activo: false };
+        return {
+          medicamento: i.medicamento,
+          cantidad: i.cantidad,
+          // null: no está en el inventario (o ya se desactivó) y no se puede cobrar aquí.
+          producto: p && activo ? producto : null,
+        };
+      }),
+    };
   }
 
   /** Ventas del día. El cajero ve las suyas; el gerente, las de toda la farmacia. */

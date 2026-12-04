@@ -37,9 +37,8 @@ export const SECCIONES: Seccion[] = [
   {
     href: "/consultas",
     nombre: "Consultas",
-    descripcion: "Pacientes, consultas y recetas",
+    descripcion: "Pacientes, consultas, recetas y registro diario",
     roles: ["DOCTOR"],
-    etapa: 4,
   },
   {
     href: "/equipo",

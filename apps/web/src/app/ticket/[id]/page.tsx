@@ -44,7 +44,8 @@ export default function TicketPage() {
 
   return (
     <div className="flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
-      <style>{`@page { size: 80mm auto; margin: 3mm; }`}</style>
+      {/* Margen 0 en la hoja para que el navegador no imprima la fecha ni la dirección de la página; el margen lo da el ticket. */}
+      <style>{`@page { size: 80mm auto; margin: 0; }`}</style>
 
       <div className="no-imprimir flex gap-2">
         <button
@@ -61,7 +62,7 @@ export default function TicketPage() {
         </button>
       </div>
 
-      <article className="w-[72mm] bg-white px-[3mm] py-[4mm] text-[12px] leading-snug text-black shadow-sm print:mx-auto print:w-full print:max-w-[74mm] print:p-0 print:shadow-none">
+      <article className="w-[72mm] bg-white px-[3mm] py-[4mm] text-[12px] leading-snug text-black shadow-sm print:mx-auto print:w-full print:max-w-[80mm] print:p-[3mm] print:shadow-none">
         <header className="flex flex-col items-center text-center">
           {farmacia.logoVersion && (
             <img
@@ -83,6 +84,7 @@ export default function TicketPage() {
           <span>{fechaHora(venta.creadoEn)}</span>
         </div>
         <p>Atendió: {venta.cajero}</p>
+        {venta.recetaFolio !== null && <p>Receta folio {venta.recetaFolio}</p>}
 
         {venta.estado === "CANCELADA" && (
           <p className="my-2 border-2 border-black py-1 text-center text-[14px] font-bold">VENTA CANCELADA</p>

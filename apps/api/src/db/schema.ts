@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -45,6 +46,8 @@ export const farmacias = pgTable('farmacias', {
   venceEl: date('vence_el', { mode: 'string' }),
   // Último número de venta usado; cada farmacia lleva su propio folio.
   ultimoFolio: integer('ultimo_folio').notNull().default(0),
+  // Último folio de receta usado, también por farmacia.
+  ultimoFolioReceta: integer('ultimo_folio_receta').notNull().default(0),
   creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -209,6 +212,8 @@ export const ventas = pgTable(
     formaPago: formaPagoEnum('forma_pago').notNull(),
     efectivoRecibido: numeric('efectivo_recibido', { precision: 10, scale: 2 }),
     cambio: numeric('cambio', { precision: 10, scale: 2 }),
+    // Si se surtió una receta del consultorio, de cuál.
+    recetaId: uuid('receta_id').references(() => recetas.id),
     estado: estadoVentaEnum('estado').notNull().default('PAGADA'),
     canceladaEn: timestamp('cancelada_en', { withTimezone: true }),
     canceladaPor: uuid('cancelada_por').references(() => usuarios.id),
@@ -265,3 +270,119 @@ export const registroAntibioticos = pgTable(
 
 export type Farmacia = typeof farmacias.$inferSelect;
 export type Usuario = typeof usuarios.$inferSelect;
+
+// ---------- Consultorio (solo doctores) ----------
+
+export const SEXOS = ['FEMENINO', 'MASCULINO'] as const;
+export const sexoEnum = pgEnum('sexo', SEXOS);
+
+export const pacientes = pgTable(
+  'pacientes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    nombre: text('nombre').notNull(),
+    sexo: sexoEnum('sexo'),
+    fechaNacimiento: date('fecha_nacimiento', { mode: 'string' }),
+    telefono: text('telefono'),
+    domicilio: text('domicilio'),
+    alergias: text('alergias'),
+    notas: text('notas'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index('pacientes_farmacia_idx').on(t.farmaciaId, t.nombre)],
+);
+
+/** Nota médica de una consulta (expediente del paciente). No se borra. */
+export const consultas = pgTable(
+  'consultas',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    pacienteId: uuid('paciente_id')
+      .notNull()
+      .references(() => pacientes.id),
+    doctorId: uuid('doctor_id')
+      .notNull()
+      .references(() => usuarios.id),
+    motivo: text('motivo').notNull(),
+    pesoKg: numeric('peso_kg', { precision: 5, scale: 2 }),
+    tallaCm: integer('talla_cm'),
+    temperaturaC: numeric('temperatura_c', { precision: 4, scale: 1 }),
+    presionArterial: text('presion_arterial'),
+    frecuenciaCardiaca: integer('frecuencia_cardiaca'),
+    frecuenciaRespiratoria: integer('frecuencia_respiratoria'),
+    saturacionOxigeno: integer('saturacion_oxigeno'),
+    exploracion: text('exploracion'),
+    diagnostico: text('diagnostico'),
+    notas: text('notas'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index('consultas_farmacia_idx').on(t.farmaciaId, t.creadoEn),
+    index('consultas_paciente_idx').on(t.pacienteId),
+  ],
+);
+
+/** Un medicamento dentro de una receta. Si está en el inventario lleva productoId. */
+export interface ItemReceta {
+  productoId: string | null;
+  medicamento: string;
+  dosis: string | null;
+  frecuencia: string | null;
+  duracion: string | null;
+  via: string | null;
+  cantidad: number;
+  indicaciones: string | null;
+}
+
+export const recetas = pgTable(
+  'recetas',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    consultaId: uuid('consulta_id')
+      .notNull()
+      .unique()
+      .references(() => consultas.id),
+    folio: integer('folio').notNull(),
+    // Versión vigente; las anteriores quedan en receta_versiones.
+    version: integer('version').notNull().default(1),
+    creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadaEn: timestamp('actualizada_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('recetas_folio_unico').on(t.farmaciaId, t.folio)],
+);
+
+/** Cada vez que se edita una receta se guarda una versión nueva; ninguna se borra. */
+export const recetaVersiones = pgTable(
+  'receta_versiones',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    recetaId: uuid('receta_id')
+      .notNull()
+      .references(() => recetas.id),
+    version: integer('version').notNull(),
+    indicaciones: text('indicaciones'),
+    items: jsonb('items').$type<ItemReceta[]>().notNull(),
+    creadoPor: uuid('creado_por')
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('receta_version_unica').on(t.recetaId, t.version)],
+);

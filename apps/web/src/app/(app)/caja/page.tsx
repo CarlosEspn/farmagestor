@@ -6,9 +6,10 @@ import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Entrada, Panel } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { imprimirTicket, type ArticuloCaja, type Ticket, type Turno } from "@/lib/caja";
-import { aCentavos, FORMAS_PAGO, hora, pesos, type FormaPago } from "@/lib/dinero";
+import { folioDeCodigo, type RecetaCaja } from "@/lib/consultorio";
+import { aCentavos, FORMAS_PAGO, fechaHora, hora, pesos, type FormaPago } from "@/lib/dinero";
 import { descripcion } from "@/lib/productos";
-import { hoy } from "@/lib/suscripcion";
+import { fechaLarga, hoy } from "@/lib/suscripcion";
 import { textoError } from "@/lib/use-mensaje";
 
 export default function CajaPage() {
@@ -121,6 +122,10 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const [formaPago, setFormaPago] = useState<FormaPago>("EFECTIVO");
   const [recibido, setRecibido] = useState("");
   const [receta, setReceta] = useState({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+  // Receta del consultorio que se está surtiendo (se carga escaneando su código o con su folio).
+  const [recetaCargada, setRecetaCargada] = useState<RecetaCaja | null>(null);
+  const [noAgregados, setNoAgregados] = useState<string[]>([]);
+  const [pidiendoFolio, setPidiendoFolio] = useState(false);
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [cobrada, setCobrada] = useState<Ticket | null>(null);
@@ -219,6 +224,11 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     const idMarcado = resultados[resaltado]?.id;
     // Se limpia de inmediato para que el siguiente escaneo empiece en blanco aunque la búsqueda tarde.
     limpiarBuscador();
+    const folio = folioDeCodigo(q);
+    if (folio !== null) {
+      await cargarReceta(folio);
+      return;
+    }
     try {
       const lista = await buscar(q);
       if (lista.length === 0) {
@@ -233,6 +243,50 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     } catch (err) {
       setAvisoBusqueda(textoError(err, "No se pudo buscar"));
     }
+  }
+
+  /** Pasa al carrito lo que hay de la receta y llena los datos del médico para los antibióticos. */
+  async function cargarReceta(folio: number) {
+    setAvisoBusqueda("");
+    setError("");
+    let r: RecetaCaja;
+    try {
+      r = await api<RecetaCaja>(`/caja/recetas/${folio}`);
+    } catch (err) {
+      setAvisoBusqueda(textoError(err, "No se pudo cargar la receta"));
+      return;
+    }
+    const faltan: string[] = [];
+    for (const item of r.items) {
+      const p = item.producto;
+      if (!p) {
+        faltan.push(`${item.medicamento}: no está en el inventario`);
+        continue;
+      }
+      if (p.existencia <= 0) {
+        faltan.push(`${item.medicamento}: agotado`);
+        continue;
+      }
+      const cantidad = Math.min(item.cantidad, p.existencia);
+      if (cantidad < item.cantidad) faltan.push(`${item.medicamento}: solo había ${p.existencia} de ${item.cantidad}`);
+      cambiarCarrito((actual) =>
+        actual.some((x) => x.producto.id === p.id)
+          ? actual.map((x) => (x.producto.id === p.id ? { producto: p, cantidad: Math.max(x.cantidad, cantidad) } : x))
+          : [...actual, { producto: p, cantidad }],
+      );
+    }
+    setRecetaCargada(r);
+    setNoAgregados(faltan);
+    setReceta({ medicoNombre: r.medicoNombre, medicoCedula: r.medicoCedula ?? "", fechaReceta: r.fecha });
+    setPidiendoFolio(false);
+    enfocarBuscador();
+  }
+
+  function quitarReceta() {
+    setRecetaCargada(null);
+    setNoAgregados([]);
+    setReceta({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+    enfocarBuscador();
   }
 
   function cambiarCantidad(id: string, cantidad: number) {
@@ -261,6 +315,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           formaPago,
           efectivoRecibido: formaPago === "EFECTIVO" ? recibidoC / 100 : null,
           receta: antibioticos.length > 0 ? receta : null,
+          recetaId: recetaCargada?.id ?? null,
         },
       });
       setCobrada(venta);
@@ -280,6 +335,9 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     setRecibido("");
     setFormaPago("EFECTIVO");
     setReceta({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+    setRecetaCargada(null);
+    setNoAgregados([]);
+    setPidiendoFolio(false);
     setError("");
     setAvisoBusqueda("");
     enfocarBuscador();
@@ -332,6 +390,14 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPidiendoFolio((v) => !v)}
+            aria-expanded={pidiendoFolio}
+            className="inline-flex h-10 items-center rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
+          >
+            Surtir receta
+          </button>
           <EnlaceBoton href="/caja/ventas">Ventas de hoy</EnlaceBoton>
           <EnlaceBoton href="/caja/corte">Corte de caja</EnlaceBoton>
         </div>
@@ -361,8 +427,17 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
               aria-controls="resultados"
               aria-activedescendant={resultados[resaltado] ? `res-${resultados[resaltado].id}` : undefined}
             />
-            <p className="mt-1.5 text-[13px] text-grafito">Enter agrega el producto. F2 regresa aquí, F9 cobra.</p>
+            <p className="mt-1.5 text-[13px] text-grafito">
+              Enter agrega el producto. Si escaneas el código de una receta del consultorio, se cargan sus medicamentos. F2
+              regresa aquí, F9 cobra.
+            </p>
           </div>
+
+          {pidiendoFolio && <PedirFolio onCargar={cargarReceta} onCancelar={() => setPidiendoFolio(false)} />}
+
+          {recetaCargada && (
+            <RecetaEnVenta receta={recetaCargada} noAgregados={noAgregados} onQuitar={quitarReceta} />
+          )}
 
           {avisoBusqueda && <Aviso tipo="alerta">{avisoBusqueda}</Aviso>}
 
@@ -530,6 +605,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
               <legend className="px-1 text-[14px] font-semibold text-[#6b4409]">Receta del antibiótico</legend>
               <p className="text-[13px] text-[#6b4409]">
                 Es obligatorio registrar la receta de {antibioticos.map((r) => r.producto.nombre).join(", ")}.
+                {recetaCargada && ` Los datos se tomaron de la receta folio ${recetaCargada.folio}.`}
               </p>
               <Campo etiqueta="Médico que recetó">
                 <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
@@ -568,6 +644,77 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
         </Panel>
       </div>
     </>
+  );
+}
+
+function PedirFolio({ onCargar, onCancelar }: { onCargar: (folio: number) => Promise<void>; onCancelar: () => void }) {
+  const [folio, setFolio] = useState("");
+  const [cargando, setCargando] = useState(false);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!folio) return;
+        setCargando(true);
+        await onCargar(Number(folio));
+        setCargando(false);
+      }}
+      className="flex flex-wrap items-end gap-2 rounded-[10px] border border-linea bg-white p-4"
+    >
+      <Campo etiqueta="Folio de la receta" ayuda="Viene abajo, junto al código de barras.">
+        <Entrada
+          type="number"
+          min="1"
+          inputMode="numeric"
+          value={folio}
+          onChange={(e) => setFolio(e.target.value)}
+          autoFocus
+          className="w-40"
+        />
+      </Campo>
+      <div className="mb-6 flex gap-2">
+        <Boton type="submit" disabled={!folio || cargando}>
+          {cargando ? "Cargando…" : "Cargar receta"}
+        </Boton>
+        <Boton type="button" variante="secundario" onClick={onCancelar}>
+          Cancelar
+        </Boton>
+      </div>
+    </form>
+  );
+}
+
+function RecetaEnVenta({ receta: r, noAgregados, onQuitar }: { receta: RecetaCaja; noAgregados: string[]; onQuitar: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] border border-tinta-2/30 bg-tinta-suave/60 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-semibold text-tinta">Surtiendo la receta folio {r.folio}</p>
+          <p className="text-[14px] text-grafito">
+            {r.paciente}. Recetó {r.medicoNombre} el {fechaLarga(r.fecha)}.
+          </p>
+        </div>
+        <button type="button" onClick={onQuitar} className="text-[14px] text-grafito underline underline-offset-4 hover:text-agotado">
+          Quitar receta
+        </button>
+      </div>
+      {r.surtida.length > 0 && (
+        <Aviso tipo="alerta">
+          Esta receta ya se surtió: {r.surtida.map((v) => `venta ${v.folio} (${fechaHora(v.creadoEn)})`).join(", ")}. Revisa
+          con el cliente antes de cobrarla otra vez.
+        </Aviso>
+      )}
+      {noAgregados.length > 0 && (
+        <div className="text-[14px] text-[#6b4409]">
+          <p className="font-semibold">No se agregó todo:</p>
+          <ul className="list-disc pl-5">
+            {noAgregados.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 

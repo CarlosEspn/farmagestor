@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { CurrentUser, Roles, type SessionUser } from '../auth/session.js';
 import {
   abrirTurnoSchema,
@@ -46,6 +46,12 @@ export class CajaController {
   @Get('ventas')
   ventas(@CurrentUser() user: SessionUser, @Query('dia') dia?: string) {
     return this.caja.listarVentas(user, dia);
+  }
+
+  /** Receta del consultorio por folio (lo que trae el código de barras impreso). */
+  @Get('recetas/:folio')
+  receta(@CurrentUser() user: SessionUser, @Param('folio', ParseIntPipe) folio: number) {
+    return this.caja.recetaPorFolio(user, folio);
   }
 
   @Get('ventas/:id')

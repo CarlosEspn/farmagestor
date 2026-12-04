@@ -44,6 +44,8 @@ export interface Ticket {
   estado: "PAGADA" | "CANCELADA";
   motivoCancelacion: string | null;
   cajero: string;
+  /** Folio de la receta del consultorio que se surtió, si hubo. */
+  recetaFolio: number | null;
   farmacia: { id: string; nombre: string; direccion: string | null; telefono: string | null; logoVersion: string | null };
   items: { descripcion: string; cantidad: number; precioUnitario: string; subtotal: string }[];
 }
