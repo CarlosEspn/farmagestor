@@ -13,4 +13,9 @@ async function bootstrap() {
   console.log(`[api] Servidor listo en http://localhost:${port}/api`);
 }
 
-await bootstrap();
+// Sin "await" aquí arriba: así el archivo también se puede cargar con require() (que no acepta
+// await en el nivel superior), como lo hace el servidor de Vercel.
+bootstrap().catch((error: unknown) => {
+  console.error('[api] No se pudo arrancar el servidor', error);
+  process.exit(1);
+});
