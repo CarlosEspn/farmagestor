@@ -181,4 +181,47 @@ describe('libro de antibióticos', () => {
     const otroDia = await gerente('GET', '/productos/antibioticos/libro?desde=2020-01-01&hasta=2020-01-31');
     assert.equal(otroDia.body.movimientos.length, 0);
   });
+
+  test('en la caja se elige al médico: los de la farmacia y los que ya se anotaron', async () => {
+    assert.equal((await doctor('GET', '/caja/medicos')).status, 403);
+    const m = await cajero('GET', '/caja/medicos');
+    assert.equal(m.status, 200);
+    assert.deepEqual(
+      m.body.deLaFarmacia.map((d) => [d.nombre, d.cedula, d.domicilio]),
+      [['Persona doc', '87654321', 'Av. Juárez 10, Colima']],
+    );
+    // La Dra. Torres ya se anotó en el libro (con su último domicilio); el doctor de la farmacia no se repite aquí.
+    assert.deepEqual(m.body.otros, [{ cedula: '12345678', nombre: 'Dra. Ana Torres', domicilio: 'Calle 5 #20, Colima' }]);
+
+    // Con domicilio de consultorio, ese es el que se usa.
+    const doc = m.body.deLaFarmacia[0];
+    const p = await gerente('PATCH', `/usuarios/${doc.id}`, { domicilioConsultorio: 'Consultorio 2, Av. Juárez 10' });
+    assert.equal(p.status, 200, JSON.stringify(p.body));
+
+    // Los datos del doctor salen de su cuenta, no de lo que mande la pantalla.
+    const r = await cajero('POST', '/caja/ventas', {
+      items: [{ productoId: prod.amox.id, cantidad: 1 }],
+      formaPago: 'TARJETA',
+      receta: { medicoNombre: 'Otro nombre', medicoCedula: '0000', fechaReceta: hoy(), retenida: false, medicoId: doc.id },
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const libro = await gerente('GET', '/productos/antibioticos/libro?tipo=ventas');
+    const fila = libro.body.movimientos.find((x) => x.numero === r.body.antibioticos.numero);
+    assert.deepEqual(
+      [fila.medicoNombre, fila.medicoCedula, fila.medicoDomicilio, fila.recetaRetenida],
+      ['Persona doc', '87654321', 'Consultorio 2, Av. Juárez 10', false],
+    );
+
+    // Un médico que no es doctor de esta farmacia no se acepta.
+    const cajeroId = (await cajero('GET', '/auth/me')).body?.id;
+    for (const medicoId of [crypto.randomUUID(), cajeroId].filter(Boolean)) {
+      const mal = await cajero('POST', '/caja/ventas', {
+        items: [{ productoId: prod.amox.id, cantidad: 1 }],
+        formaPago: 'TARJETA',
+        receta: { ...recetaMedico, medicoId },
+      });
+      assert.equal(mal.status, 400);
+      assert.match(mal.body.message, /no es de tu farmacia/);
+    }
+  });
 });

@@ -61,6 +61,12 @@ export class CajaController {
     return this.caja.masVendidos(user, dia);
   }
 
+  /** Médicos para elegir al vender un antibiótico (los de la farmacia y los que ya se anotaron). */
+  @Get('medicos')
+  medicos(@CurrentUser() user: SessionUser) {
+    return this.caja.medicos(user);
+  }
+
   /** Receta del consultorio por folio (lo que trae el código de barras impreso). */
   @Get('recetas/:folio')
   receta(@CurrentUser() user: SessionUser, @Param('folio', ParseIntPipe) folio: number) {

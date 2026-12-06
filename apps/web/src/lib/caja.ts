@@ -60,6 +60,14 @@ export interface Ticket {
   antibioticos: { numero: number; retenida: boolean } | null;
 }
 
+/** Médicos para elegir al vender un antibiótico. */
+export interface MedicosCaja {
+  /** Doctores de la farmacia: su nombre, cédula y domicilio salen de su cuenta. */
+  deLaFarmacia: { id: string; nombre: string; cedula: string; domicilio: string | null }[];
+  /** Médicos de fuera que ya se anotaron en el libro durante el último año. */
+  otros: { nombre: string; cedula: string; domicilio: string | null }[];
+}
+
 export interface VentaResumen {
   id: string;
   folio: number;

@@ -44,6 +44,12 @@ export const ventaSchema = z.object({
       /** true: la farmacia se queda con la receta. false: se sella y se regresa (entonces hace falta el domicilio). */
       retenida: z.boolean().default(true),
       medicoDomicilio: textoOpcional(200),
+      /** Si es un doctor de la farmacia: su nombre, cédula y domicilio se toman de su cuenta. */
+      medicoId: z
+        .uuid('Médico no válido')
+        .optional()
+        .nullable()
+        .transform((v) => v ?? null),
     })
     .optional()
     .nullable(),

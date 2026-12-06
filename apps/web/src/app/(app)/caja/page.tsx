@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icono, type NombreIcono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
-import { Aviso, Boton, Campo, Entrada, Panel } from "@/components/ui";
+import { Aviso, Boton, Campo, Entrada, Panel, Selector } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import { imprimirTicket, vendibles, type ArticuloCaja, type Ticket, type Turno } from "@/lib/caja";
+import { imprimirTicket, vendibles, type ArticuloCaja, type MedicosCaja, type Ticket, type Turno } from "@/lib/caja";
 import { folioDeCodigo, type RecetaCaja } from "@/lib/consultorio";
 import { aCentavos, FORMAS_PAGO, fechaHora, hora, pesos, type FormaPago } from "@/lib/dinero";
 import { descripcion, ubicacion } from "@/lib/productos";
@@ -122,6 +122,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const [formaPago, setFormaPago] = useState<FormaPago>("EFECTIVO");
   const [recibido, setRecibido] = useState("");
   const [receta, setReceta] = useState(recetaVacia);
+  // Doctores de la farmacia y médicos que ya se anotaron, para no escribir sus datos cada vez.
+  const [medicos, setMedicos] = useState<MedicosCaja>({ deLaFarmacia: [], otros: [] });
   // Receta del consultorio que se está surtiendo (se carga escaneando su código o con su folio).
   const [recetaCargada, setRecetaCargada] = useState<RecetaCaja | null>(null);
   const [noAgregados, setNoAgregados] = useState<string[]>([]);
@@ -139,17 +141,41 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const recibidoC = recibido === "" ? 0 : aCentavos(recibido);
   const antibioticos = carrito.filter((r) => r.producto.esAntibiotico);
   const conReceta = carrito.filter((r) => r.producto.requiereReceta && !r.producto.esAntibiotico);
+  const hayMedicos = medicos.deLaFarmacia.length + medicos.otros.length > 0;
+  // Se escriben los datos del médico si no hay a quién elegir o si eligen "Otro médico".
+  const escribirMedico = !!recetaCargada || !hayMedicos || receta.medico === "nuevo";
+  const doctorElegido = medicos.deLaFarmacia.find((d) => `f:${d.id}` === receta.medico) ?? null;
+  const domicilioDeCuenta = doctorElegido?.domicilio ?? null;
   const recetaCompleta =
     receta.medicoNombre.trim().length >= 3 &&
     receta.medicoCedula.trim().length >= 4 &&
     receta.fechaReceta !== "" &&
     // Si la receta se regresa, hace falta el domicilio del médico (el del consultorio lo pone la app).
-    (receta.retenida || !!recetaCargada || receta.medicoDomicilio.trim().length >= 5);
+    (receta.retenida || !!recetaCargada || !!domicilioDeCuenta || receta.medicoDomicilio.trim().length >= 5);
   const puedeCobrar =
     carrito.length > 0 &&
     !enviando &&
     (formaPago !== "EFECTIVO" || (recibido !== "" && recibidoC >= totalC)) &&
     (antibioticos.length === 0 || recetaCompleta);
+
+  const cargarMedicos = useCallback(() => {
+    api<MedicosCaja>("/caja/medicos")
+      .then(setMedicos)
+      .catch(() => {}); // Sin la lista se pueden escribir los datos a mano.
+  }, []);
+  useEffect(cargarMedicos, [cargarMedicos]);
+
+  function elegirMedico(valor: string) {
+    const elegido =
+      medicos.deLaFarmacia.find((d) => `f:${d.id}` === valor) ?? medicos.otros.find((m) => `o:${m.cedula}` === valor);
+    setReceta((r) => ({
+      ...r,
+      medico: valor,
+      medicoNombre: elegido?.nombre ?? "",
+      medicoCedula: elegido?.cedula ?? "",
+      medicoDomicilio: elegido?.domicilio ?? "",
+    }));
+  }
 
   const buscar = useCallback((q: string) => api<ArticuloCaja[]>(`/caja/productos?buscar=${encodeURIComponent(q)}`), []);
 
@@ -387,12 +413,21 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           efectivoRecibido: formaPago === "EFECTIVO" ? recibidoC / 100 : null,
           receta:
             antibioticos.length > 0
-              ? { ...receta, medicoDomicilio: receta.retenida ? null : receta.medicoDomicilio.trim() || null }
+              ? {
+                  medicoNombre: receta.medicoNombre,
+                  medicoCedula: receta.medicoCedula,
+                  fechaReceta: receta.fechaReceta,
+                  retenida: receta.retenida,
+                  medicoDomicilio: receta.retenida ? null : receta.medicoDomicilio.trim() || null,
+                  medicoId: doctorElegido?.id ?? null,
+                }
               : null,
           recetaId: recetaCargada?.id ?? null,
         },
       });
       setCobrada(venta);
+      // Un médico nuevo queda en la lista para la próxima venta.
+      if (venta.antibioticos && !doctorElegido) cargarMedicos();
     } catch (err) {
       if (err instanceof ApiError && err.message.startsWith("Abre tu turno")) await onSinTurno();
       setError(textoError(err, "No se pudo cobrar"));
@@ -722,12 +757,42 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                 Es obligatorio registrar la receta de {antibioticos.map((r) => r.producto.nombre).join(", ")}.
                 {recetaCargada && ` Los datos se tomaron de la receta folio ${recetaCargada.folio}.`}
               </p>
-              <Campo etiqueta="Médico que recetó">
-                <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
-              </Campo>
-              <Campo etiqueta="Cédula profesional">
-                <Entrada value={receta.medicoCedula} onChange={(e) => setReceta((r) => ({ ...r, medicoCedula: e.target.value }))} />
-              </Campo>
+              {!recetaCargada && hayMedicos && (
+                <Campo etiqueta="Médico que recetó">
+                  <Selector value={receta.medico} onChange={(e) => elegirMedico(e.target.value)}>
+                    <option value="">Elige al médico</option>
+                    {medicos.deLaFarmacia.length > 0 && (
+                      <optgroup label="Doctores de tu farmacia">
+                        {medicos.deLaFarmacia.map((d) => (
+                          <option key={d.id} value={`f:${d.id}`}>
+                            {d.nombre} (cédula {d.cedula})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {medicos.otros.length > 0 && (
+                      <optgroup label="Médicos que ya registraste">
+                        {medicos.otros.map((m) => (
+                          <option key={m.cedula} value={`o:${m.cedula}`}>
+                            {m.nombre} (cédula {m.cedula})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <option value="nuevo">Otro médico: escribir sus datos</option>
+                  </Selector>
+                </Campo>
+              )}
+              {escribirMedico && (
+                <>
+                  <Campo etiqueta={hayMedicos && !recetaCargada ? "Nombre del médico" : "Médico que recetó"}>
+                    <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
+                  </Campo>
+                  <Campo etiqueta="Cédula profesional">
+                    <Entrada value={receta.medicoCedula} onChange={(e) => setReceta((r) => ({ ...r, medicoCedula: e.target.value }))} />
+                  </Campo>
+                </>
+              )}
               <Campo etiqueta="Fecha de la receta">
                 <Entrada
                   type="date"
@@ -764,7 +829,12 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                   </label>
                 ))}
               </div>
-              {!receta.retenida && !recetaCargada && (
+              {!receta.retenida && domicilioDeCuenta && (
+                <p className="text-[13px] text-grafito">
+                  Domicilio del médico: <span className="font-semibold text-tinta">{domicilioDeCuenta}</span>
+                </p>
+              )}
+              {!receta.retenida && !recetaCargada && !domicilioDeCuenta && (
                 <Campo etiqueta="Domicilio del médico" ayuda="Viene impreso en la receta. Se pide cuando la receta no se queda.">
                   <Entrada
                     value={receta.medicoDomicilio}
@@ -918,7 +988,15 @@ function BotonCantidad({
 }
 
 /** Datos de la receta para el libro de antibióticos. */
-const recetaVacia = () => ({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy(), retenida: true, medicoDomicilio: "" });
+/** `medico`: lo que se eligió en la lista ("f:id" doctor de la farmacia, "o:cédula" ya registrado, "nuevo" escribir). */
+const recetaVacia = () => ({
+  medico: "",
+  medicoNombre: "",
+  medicoCedula: "",
+  fechaReceta: hoy(),
+  retenida: true,
+  medicoDomicilio: "",
+});
 
 const ICONO_PAGO: Record<FormaPago, NombreIcono> = {
   EFECTIVO: "efectivo",

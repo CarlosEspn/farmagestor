@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
@@ -56,6 +56,9 @@ const columnasCaja = () => ({
 /** Nombre que sale en el ticket: "Paracetamol 500 mg tabletas". */
 const descripcionDe = (p: { nombre: string; concentracion: string | null; presentacion: string | null }) =>
   [p.nombre, p.concentracion, p.presentacion].filter(Boolean).join(' ');
+
+/** Domicilio de un doctor de la farmacia: el de su consultorio o, si no lo tiene, el de la farmacia. */
+const domicilioDoctor = sql<string | null>`coalesce(nullif(trim(${usuarios.domicilioConsultorio}), ''), ${farmacias.direccion})`;
 
 @Injectable()
 export class CajaService {
@@ -235,8 +238,20 @@ export class CajaService {
         return { p, cantidad, subtotal };
       });
 
-      // Si se surte una receta del consultorio, sus datos sirven para el libro de antibióticos.
       let datosReceta = dto.receta ?? null;
+      // Si eligieron a un doctor de la farmacia, su nombre, cédula y domicilio salen de su cuenta.
+      if (datosReceta?.medicoId) {
+        const doctor = await this.doctorDeFarmacia(tx, farmaciaId, datosReceta.medicoId);
+        if (!doctor?.cedula) throw new BadRequestException('Ese médico no es de tu farmacia');
+        datosReceta = {
+          ...datosReceta,
+          medicoNombre: doctor.nombre,
+          medicoCedula: doctor.cedula,
+          // Si ni el consultorio ni la farmacia tienen domicilio, vale el que escribieron.
+          medicoDomicilio: datosReceta.retenida ? null : (doctor.domicilio ?? datosReceta.medicoDomicilio),
+        };
+      }
+      // Si se surte una receta del consultorio, sus datos sirven para el libro de antibióticos.
       if (dto.recetaId) {
         const receta = await this.recetaDeFarmacia(tx, farmaciaId, dto.recetaId);
         if (!receta) throw new BadRequestException('Esa receta no es de tu farmacia');
@@ -247,12 +262,12 @@ export class CajaService {
             fechaReceta: receta.fechaReceta,
             retenida: true,
             medicoDomicilio: null,
+            medicoId: null,
           };
         }
-        // El consultorio está en la farmacia: su domicilio es el del médico.
+        // El médico del consultorio: su domicilio es el de su consultorio o el de la farmacia.
         if (datosReceta && !datosReceta.retenida && !datosReceta.medicoDomicilio) {
-          const [f] = await tx.select({ direccion: farmacias.direccion }).from(farmacias).where(eq(farmacias.id, farmaciaId));
-          datosReceta = { ...datosReceta, medicoDomicilio: f?.direccion ?? null };
+          datosReceta = { ...datosReceta, medicoDomicilio: receta.medicoDomicilio };
         }
       }
 
@@ -425,13 +440,69 @@ export class CajaService {
         version: recetas.version,
         medicoNombre: usuarios.nombre,
         medicoCedula: usuarios.cedula,
+        medicoDomicilio: domicilioDoctor,
         fechaReceta: sql<string>`(${recetas.actualizadaEn} at time zone ${ZONA_HORARIA})::date::text`,
       })
       .from(recetas)
       .innerJoin(consultas, eq(consultas.id, recetas.consultaId))
       .innerJoin(usuarios, eq(usuarios.id, consultas.doctorId))
+      .innerJoin(farmacias, eq(farmacias.id, recetas.farmaciaId))
       .where(and(eq(recetas.id, recetaId), eq(recetas.farmaciaId, farmaciaId)));
     return receta ?? null;
+  }
+
+  /** Un doctor de la farmacia con los datos que pide el libro de antibióticos. */
+  private async doctorDeFarmacia(tx: Database | Tx, farmaciaId: string, doctorId: string) {
+    const [doctor] = await tx
+      .select({ nombre: usuarios.nombre, cedula: usuarios.cedula, domicilio: domicilioDoctor })
+      .from(usuarios)
+      .innerJoin(farmacias, eq(farmacias.id, usuarios.farmaciaId))
+      .where(and(eq(usuarios.id, doctorId), eq(usuarios.farmaciaId, farmaciaId), eq(usuarios.rol, 'DOCTOR')));
+    return doctor ?? null;
+  }
+
+  /**
+   * Médicos para elegir en la caja al vender un antibiótico: los doctores de la farmacia
+   * y los de fuera que ya se anotaron en el libro durante el último año.
+   */
+  async medicos(user: SessionUser) {
+    const farmaciaId = farmaciaDe(user);
+    const deLaFarmacia = await this.db
+      .select({ id: usuarios.id, nombre: usuarios.nombre, cedula: usuarios.cedula, domicilio: domicilioDoctor })
+      .from(usuarios)
+      .innerJoin(farmacias, eq(farmacias.id, usuarios.farmaciaId))
+      .where(
+        and(
+          eq(usuarios.farmaciaId, farmaciaId),
+          eq(usuarios.rol, 'DOCTOR'),
+          eq(usuarios.activo, true),
+          isNotNull(usuarios.cedula),
+        ),
+      )
+      .orderBy(asc(usuarios.nombre));
+
+    const r = registroAntibioticos;
+    const usados = await this.db
+      .select({
+        cedula: r.medicoCedula,
+        // Si el nombre o el domicilio se escribieron distinto, vale lo más reciente.
+        nombre: sql<string>`(array_agg(${r.medicoNombre} order by ${r.creadoEn} desc))[1]`,
+        domicilio: sql<string | null>`(array_agg(${r.medicoDomicilio} order by ${r.creadoEn} desc) filter (where ${r.medicoDomicilio} is not null))[1]`,
+      })
+      .from(r)
+      .where(and(eq(r.farmaciaId, farmaciaId), sql`${r.creadoEn} > now() - interval '1 year'`))
+      .groupBy(r.medicoCedula)
+      .orderBy(desc(sql`max(${r.creadoEn})`))
+      .limit(80);
+
+    const propias = new Set(deLaFarmacia.map((d) => d.cedula));
+    const sinTitulo = (n: string) => n.replace(/^(dra?|doctora?)\.?\s+/i, '');
+    return {
+      deLaFarmacia: deLaFarmacia.map((d) => ({ ...d, cedula: d.cedula! })),
+      otros: usados
+        .filter((m) => !propias.has(m.cedula))
+        .sort((a, b) => sinTitulo(a.nombre).localeCompare(sinTitulo(b.nombre), 'es')),
+    };
   }
 
   /**
