@@ -56,7 +56,7 @@ function Detalle() {
               href="/farmacias"
               aria-label="Volver a todas las farmacias"
               title="Volver a todas las farmacias"
-              className="grid size-10 place-items-center rounded-full border border-linea bg-white text-tinta hover:border-tinta-2"
+              className="grid size-10 place-items-center rounded-full border border-linea bg-superficie text-tinta hover:border-tinta-2"
             >
               <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
                 <path

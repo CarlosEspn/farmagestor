@@ -48,6 +48,11 @@ export class CajaController {
     return this.caja.listarVentas(user, dia);
   }
 
+  @Get('mas-vendidos')
+  masVendidos(@CurrentUser() user: SessionUser, @Query('dia') dia?: string) {
+    return this.caja.masVendidos(user, dia);
+  }
+
   /** Receta del consultorio por folio (lo que trae el código de barras impreso). */
   @Get('recetas/:folio')
   receta(@CurrentUser() user: SessionUser, @Param('folio', ParseIntPipe) folio: number) {

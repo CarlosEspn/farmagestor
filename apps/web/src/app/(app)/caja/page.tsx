@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Icono, type NombreIcono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Entrada, Panel } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -388,32 +388,31 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     <>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[28px] leading-tight font-bold text-tinta">Caja</h1>
-          <p className="mt-1 text-[15px] text-grafito">
+          <h1 className="text-[30px] leading-tight font-bold text-tinta">Vender</h1>
+          <p className="mt-1.5 text-[15px] text-grafito">
             Turno abierto a las {hora(turno.abiertoEn)}, con {pesos(turno.fondoInicial)} de fondo.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setPidiendoFolio((v) => !v)}
-            aria-expanded={pidiendoFolio}
-            className="inline-flex h-10 items-center rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
-          >
-            Surtir receta
-          </button>
-          <EnlaceBoton href="/caja/ventas">Ventas de hoy</EnlaceBoton>
-          <EnlaceBoton href="/caja/corte">Corte de caja</EnlaceBoton>
-        </div>
+        <button
+          type="button"
+          onClick={() => setPidiendoFolio((v) => !v)}
+          aria-expanded={pidiendoFolio}
+          className="inline-flex h-11 items-center gap-2 rounded-xl border border-linea bg-superficie px-4 text-[15px] font-semibold text-tinta hover:border-acento"
+        >
+          <Icono nombre="receta" tamano={18} />
+          Surtir receta
+        </button>
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <div>
-            <label htmlFor="buscador" className="mb-1.5 block text-[14px] font-semibold text-tinta">
+            <label htmlFor="buscador" className="mb-2 block text-[14px] font-semibold text-tinta">
               Escanea el código o escribe el nombre
             </label>
-            <Entrada
+            <div className="vidrio flex items-center gap-3 rounded-2xl px-4 shadow-[0_0_0_1px_var(--color-borde),0_14px_40px_var(--brillo-1)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-acento">
+              <Icono nombre="buscar" tamano={22} className="shrink-0 text-acento" />
+              <input
               id="buscador"
               ref={buscador}
               value={texto}
@@ -425,13 +424,17 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
               placeholder="Paracetamol, amoxicilina, 7501…"
               autoFocus
               autoComplete="off"
-              className="h-12 w-full text-[17px]"
+              className="h-14 min-w-0 flex-1 bg-transparent text-[18px] text-texto outline-none placeholder:text-grafito/70"
               role="combobox"
               aria-expanded={resultados.length > 0}
               aria-controls="resultados"
               aria-activedescendant={resultados[resaltado] ? `res-${resultados[resaltado].id}` : undefined}
-            />
-            <p className="mt-1.5 text-[13px] text-grafito">
+              />
+              <kbd className="hidden shrink-0 rounded-lg border border-linea px-2 py-0.5 font-sans text-[12px] font-bold text-grafito sm:block">
+                F2
+              </kbd>
+            </div>
+            <p className="mt-2 text-[13px] text-grafito">
               Enter agrega el producto. Si escaneas el código de una receta del consultorio, se cargan sus medicamentos. F2
               regresa aquí, F9 cobra.
             </p>
@@ -473,7 +476,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         <span className="block truncate text-[13px] text-grafito">
                           {[p.sustanciaActiva, p.codigoBarras].filter(Boolean).join(", ")}
                         </span>
-                        {donde && <span className="block truncate text-[13px] font-semibold text-tinta-2">{donde}</span>}
+                        {donde && <Lugar donde={donde} className="mt-1" />}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-semibold">{pesos(p.precio)}</span>
@@ -497,22 +500,33 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
 
           <Panel>
             {carrito.length === 0 ? (
-              <p className="px-5 py-10 text-center text-[15px] text-grafito">
-                La venta está vacía. Busca o escanea un producto para agregarlo.
-              </p>
+              <div className="flex flex-col items-center gap-3 px-5 py-12 text-center">
+                <span className="grid size-14 place-items-center rounded-2xl bg-tinta-suave text-acento">
+                  <Icono nombre="vender" tamano={28} />
+                </span>
+                <p className="max-w-[36ch] text-[15px] text-grafito">
+                  La venta está vacía. Busca o escanea un producto para agregarlo.
+                </p>
+              </div>
             ) : (
               <ul className="divide-y divide-linea">
                 {carrito.map(({ producto: p, cantidad }) => (
-                  <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-tinta">{descripcion(p)}</p>
-                      <p className="text-[13px] text-grafito">
-                        {pesos(p.precio)} c/u
-                        {p.esAntibiotico ? ", antibiótico" : p.requiereReceta ? ", con receta" : ""}
-                      </p>
-                      {ubicacion(p) && <p className="text-[13px] font-semibold text-tinta-2">{ubicacion(p)}</p>}
+                  <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+                    <div className="min-w-[14rem] flex-1">
+                      <p className="text-[16px] font-semibold text-tinta">{descripcion(p)}</p>
+                      <p className="text-[14px] text-grafito">{pesos(p.precio)} c/u</p>
+                      {(ubicacion(p) || p.esAntibiotico || p.requiereReceta) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {ubicacion(p) && <Lugar donde={ubicacion(p)} />}
+                          {p.esAntibiotico ? (
+                            <Pastilla tono="alerta">Antibiótico: pide la receta</Pastilla>
+                          ) : (
+                            p.requiereReceta && <Pastilla tono="alerta">Con receta</Pastilla>
+                          )}
+                        </div>
+                      )}
                       {p.caducadas > 0 && (
-                        <p className="text-[13px] font-semibold text-agotado">
+                        <p className="mt-1.5 text-[13px] font-semibold text-agotado">
                           Ojo: hay {p.caducadas} {p.caducadas === 1 ? "caducada; no la entregues" : "caducadas; no las entregues"}.
                         </p>
                       )}
@@ -528,7 +542,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         value={cantidad}
                         onChange={(e) => cambiarCantidad(p.id, Number(e.target.value))}
                         aria-label={`Cantidad de ${p.nombre}`}
-                        className="h-9 w-14 rounded-md border border-linea text-center text-[16px] font-semibold"
+                        className="h-10 w-14 rounded-xl border border-linea bg-superficie text-center text-[16px] font-semibold text-texto"
                       />
                       <BotonCantidad
                         etiqueta="Una más"
@@ -538,12 +552,12 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         +
                       </BotonCantidad>
                     </div>
-                    <p className="w-24 text-right text-[16px] font-bold">{pesos((aCentavos(p.precio) * cantidad) / 100)}</p>
+                    <p className="w-24 text-right text-[17px] font-bold text-tinta">{pesos((aCentavos(p.precio) * cantidad) / 100)}</p>
                     <button
                       onClick={() => quitar(p.id)}
                       aria-label={`Quitar ${p.nombre}`}
                       title="Quitar"
-                      className="grid size-8 place-items-center rounded-md text-grafito hover:bg-agotado/10 hover:text-agotado"
+                      className="grid size-8 place-items-center rounded-xl text-grafito hover:bg-agotado/10 hover:text-agotado"
                     >
                       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
                         <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -556,27 +570,30 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           </Panel>
         </div>
 
-        <Panel className="flex flex-col gap-5 p-5 lg:sticky lg:top-6">
+        <Panel className="flex flex-col gap-5 rounded-3xl p-6 lg:sticky lg:top-6">
           <div>
-            <p className="text-[14px] font-semibold text-grafito">
+            <p className="text-[15px] font-semibold text-grafito">
               Total{piezas > 0 ? ` (${piezas} ${piezas === 1 ? "pieza" : "piezas"})` : ""}
             </p>
-            <p className="text-[40px] leading-tight font-bold text-tinta">{pesos(totalC / 100)}</p>
+            <p className="font-titulo text-[46px] leading-tight font-bold tracking-[-0.03em] text-tinta">{pesos(totalC / 100)}</p>
           </div>
 
           <fieldset>
             <legend className="mb-2 text-[14px] font-semibold text-tinta">Forma de pago</legend>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-2">
               {FORMAS_PAGO.map((f) => (
                 <button
                   key={f.valor}
                   type="button"
                   aria-pressed={formaPago === f.valor}
                   onClick={() => setFormaPago(f.valor)}
-                  className={`h-10 rounded-md border text-[14px] font-semibold ${
-                    formaPago === f.valor ? "border-tinta bg-tinta text-white" : "border-linea bg-white text-tinta"
+                  className={`flex h-[72px] flex-col items-center justify-center gap-1.5 rounded-2xl border text-[13px] font-semibold transition-colors ${
+                    formaPago === f.valor
+                      ? "border-acento bg-acento text-sobre-color shadow-[0_8px_22px_var(--brillo-1)]"
+                      : "border-linea bg-superficie text-tinta hover:border-acento"
                   }`}
                 >
+                  <Icono nombre={ICONO_PAGO[f.valor]} tamano={22} />
                   {f.nombre}
                 </button>
               ))}
@@ -594,7 +611,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                   value={recibido}
                   onChange={(e) => setRecibido(e.target.value)}
                   placeholder="0.00"
-                  className="h-11 text-[17px]"
+                  className="h-12 text-[18px]"
                 />
               </Campo>
               {totalC > 0 && (
@@ -604,7 +621,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                       key={c}
                       type="button"
                       onClick={() => setRecibido((c / 100).toFixed(2))}
-                      className="rounded-md border border-linea bg-white px-2.5 py-1 text-[14px] font-semibold text-tinta hover:border-tinta-2"
+                      className="h-9 rounded-xl border border-linea bg-superficie px-3 text-[14px] font-semibold text-tinta hover:border-acento"
                     >
                       {i === 0 ? "Exacto" : pesos(c / 100)}
                     </button>
@@ -612,17 +629,24 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                 </div>
               )}
               {recibido !== "" && totalC > 0 && (
-                <p className={`text-[18px] font-bold ${recibidoC >= totalC ? "text-existe" : "text-agotado"}`}>
-                  {recibidoC >= totalC ? `Cambio: ${pesos((recibidoC - totalC) / 100)}` : `Faltan ${pesos((totalC - recibidoC) / 100)}`}
+                <p
+                  className={`flex items-baseline justify-between rounded-2xl px-4 py-3 text-[16px] font-semibold ${
+                    recibidoC >= totalC ? "bg-existe/10 text-existe" : "bg-agotado/10 text-agotado"
+                  }`}
+                >
+                  {recibidoC >= totalC ? "Cambio" : "Faltan"}
+                  <span className="font-titulo text-[26px] font-bold">
+                    {pesos(Math.abs(recibidoC - totalC) / 100)}
+                  </span>
                 </p>
               )}
             </div>
           )}
 
           {antibioticos.length > 0 && (
-            <fieldset className="flex flex-col gap-3 rounded-md border border-minimo/40 bg-minimo/5 p-3">
-              <legend className="px-1 text-[14px] font-semibold text-[#6b4409]">Receta del antibiótico</legend>
-              <p className="text-[13px] text-[#6b4409]">
+            <fieldset className="flex flex-col gap-3 rounded-xl border border-minimo/40 bg-minimo/5 p-3">
+              <legend className="px-1 text-[14px] font-semibold text-alerta">Receta del antibiótico</legend>
+              <p className="text-[13px] text-alerta">
                 Es obligatorio registrar la receta de {antibioticos.map((r) => r.producto.nombre).join(", ")}.
                 {recetaCargada && ` Los datos se tomaron de la receta folio ${recetaCargada.folio}.`}
               </p>
@@ -647,8 +671,9 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
             <Aviso tipo="alerta">Pide la receta de {conReceta.map((r) => r.producto.nombre).join(", ")}.</Aviso>
           )}
 
-          <Boton onClick={cobrar} disabled={!puedeCobrar} className="h-13 text-[17px]">
-            {enviando ? "Cobrando…" : carrito.length > 0 ? `Cobrar ${pesos(totalC / 100)}` : "Cobrar"}
+          <Boton onClick={cobrar} disabled={!puedeCobrar} className="h-14 justify-between rounded-2xl px-5 text-[18px] font-bold">
+            <span>{enviando ? "Cobrando…" : carrito.length > 0 ? `Cobrar ${pesos(totalC / 100)}` : "Cobrar"}</span>
+            <kbd className="rounded-lg bg-white/20 px-2 py-0.5 font-sans text-[12px] font-bold">F9</kbd>
           </Boton>
           <Aviso>{error}</Aviso>
           {carrito.length > 0 && (
@@ -678,7 +703,7 @@ function PedirFolio({ onCargar, onCancelar }: { onCargar: (folio: number) => Pro
         await onCargar(Number(folio));
         setCargando(false);
       }}
-      className="flex flex-wrap items-end gap-2 rounded-[10px] border border-linea bg-white p-4"
+      className="flex flex-wrap items-end gap-2 rounded-2xl border border-linea bg-superficie p-4"
     >
       <Campo etiqueta="Folio de la receta" ayuda="Viene abajo, junto al código de barras.">
         <Entrada
@@ -705,7 +730,7 @@ function PedirFolio({ onCargar, onCancelar }: { onCargar: (folio: number) => Pro
 
 function RecetaEnVenta({ receta: r, noAgregados, onQuitar }: { receta: RecetaCaja; noAgregados: string[]; onQuitar: () => void }) {
   return (
-    <div className="flex flex-col gap-2 rounded-[10px] border border-tinta-2/30 bg-tinta-suave/60 p-4">
+    <div className="flex flex-col gap-2 rounded-2xl border border-acento/30 bg-tinta-suave/70 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-semibold text-tinta">Surtiendo la receta folio {r.folio}</p>
@@ -725,7 +750,7 @@ function RecetaEnVenta({ receta: r, noAgregados, onQuitar }: { receta: RecetaCaj
       )}
       <ParaSurtir receta={r} />
       {noAgregados.length > 0 && (
-        <div className="text-[14px] text-[#6b4409]">
+        <div className="text-[14px] text-alerta">
           <p className="font-semibold">No se agregó todo:</p>
           <ul className="list-disc pl-5">
             {noAgregados.map((t) => (
@@ -753,13 +778,13 @@ function ParaSurtir({ receta }: { receta: RecetaCaja }) {
     });
   if (lista.length === 0) return null;
   return (
-    <div className="rounded-md bg-white px-3 py-2">
+    <div className="rounded-xl bg-superficie px-3 py-2">
       <p className="mb-1 text-[13px] font-semibold text-grafito">Para surtir</p>
       <ul className="divide-y divide-linea text-[14px]">
         {lista.map((x) => (
-          <li key={x.u.id} className="flex flex-wrap justify-between gap-x-4 py-1">
+          <li key={x.u.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5">
             <span className="text-tinta">{x.nombre}</span>
-            <span className={x.donde ? "font-semibold text-tinta-2" : "text-grafito"}>{x.donde || "Sin ubicación"}</span>
+            {x.donde ? <Lugar donde={x.donde} /> : <span className="text-grafito">Sin ubicación</span>}
           </li>
         ))}
       </ul>
@@ -776,7 +801,7 @@ function BotonCantidad({
     <button
       type="button"
       aria-label={etiqueta}
-      className="grid size-9 place-items-center rounded-md border border-linea bg-white text-[18px] font-bold text-tinta hover:border-tinta-2 disabled:opacity-40"
+      className="grid size-10 place-items-center rounded-xl border border-linea bg-superficie text-[19px] font-bold text-tinta hover:border-acento disabled:opacity-40"
       {...props}
     >
       {children}
@@ -784,15 +809,27 @@ function BotonCantidad({
   );
 }
 
-function EnlaceBoton({ href, children }: { href: string; children: React.ReactNode }) {
+const ICONO_PAGO: Record<FormaPago, NombreIcono> = {
+  EFECTIVO: "efectivo",
+  TARJETA: "tarjeta",
+  TRANSFERENCIA: "transferencia",
+};
+
+/** Dónde está acomodado: "Estante 3, nivel 2, espacio 4". */
+function Lugar({ donde, className = "" }: { donde: string; className?: string }) {
   return (
-    <Link
-      href={href}
-      className="inline-flex h-10 items-center rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full bg-tinta-suave px-2.5 py-0.5 text-[13px] font-semibold text-tinta ${className}`}
     >
-      {children}
-    </Link>
+      <Icono nombre="inventario" tamano={13} className="text-acento" />
+      {donde}
+    </span>
   );
+}
+
+function Pastilla({ tono, children }: { tono: "alerta"; children: React.ReactNode }) {
+  const color = { alerta: "bg-minimo/14 text-alerta" }[tono];
+  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${color}`}>{children}</span>;
 }
 
 function VentaCobrada({ venta, onNueva }: { venta: Ticket; onNueva: (inicial?: string) => void }) {
@@ -808,13 +845,13 @@ function VentaCobrada({ venta, onNueva }: { venta: Ticket; onNueva: (inicial?: s
   }, [onNueva]);
 
   return (
-    <div className="mx-auto max-w-md py-6 text-center">
+    <div className="vidrio mx-auto max-w-md rounded-3xl p-8 text-center">
       <p className="text-[15px] font-semibold text-existe">Venta cobrada, folio {venta.folio}</p>
-      <p className="mt-1 text-[44px] leading-tight font-bold text-tinta">{pesos(venta.total)}</p>
+      <p className="mt-1 font-titulo text-[48px] leading-tight font-bold tracking-[-0.03em] text-tinta">{pesos(venta.total)}</p>
       {venta.cambio !== null && (
-        <div className="mt-6 rounded-[10px] border border-existe/30 bg-existe/5 px-6 py-5">
+        <div className="mt-6 rounded-2xl border border-existe/30 bg-existe/5 px-6 py-5">
           <p className="text-[15px] font-semibold text-existe">Cambio a entregar</p>
-          <p className="text-[40px] leading-tight font-bold text-existe">{pesos(venta.cambio)}</p>
+          <p className="font-titulo text-[42px] leading-tight font-bold text-existe">{pesos(venta.cambio)}</p>
           <p className="text-[14px] text-grafito">Pagó con {pesos(venta.efectivoRecibido!)}</p>
         </div>
       )}

@@ -105,7 +105,7 @@ export function CamposUbicacion({
       </div>
       <p className="mt-1 text-[13px] text-grafito">El nivel 1 es la repisa de arriba; el espacio se cuenta de izquierda a derecha.</p>
       {ocupantes.length > 0 && (
-        <p role="status" className="mt-2 max-w-[70ch] rounded-md border border-minimo/40 bg-minimo/10 px-3 py-2 text-[14px] text-[#6b4409]">
+        <p role="status" className="mt-2 max-w-[70ch] rounded-xl border border-minimo/40 bg-minimo/10 px-3 py-2 text-[14px] text-alerta">
           <span className="font-semibold">Ese lugar ya lo ocupa {ocupantes.map((o) => descripcion(o)).join(", ")}.</span> Si van
           juntos, no pasa nada; si no, elige otro espacio.
         </p>

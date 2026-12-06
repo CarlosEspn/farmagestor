@@ -56,6 +56,12 @@ export class InventarioController {
     return this.inventario.enUbicacion(user, estante, nivel, espacio, excluir);
   }
 
+  /** Cuántos hay por reabastecer, por caducar, activos y desactivados (para el menú). */
+  @Get('contadores')
+  contadores(@CurrentUser() user: SessionUser) {
+    return this.inventario.contadores(user);
+  }
+
   @Get('caducidades/resumen')
   resumenCaducidades(@CurrentUser() user: SessionUser) {
     return this.inventario.resumenCaducidades(user);

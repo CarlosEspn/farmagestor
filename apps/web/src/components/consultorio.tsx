@@ -30,7 +30,7 @@ import { hoy } from "@/lib/suscripcion";
 import { textoError } from "@/lib/use-mensaje";
 
 const estiloArea =
-  "min-h-20 rounded-md border border-linea bg-white px-3 py-2 text-[15px] text-[#1f2633] placeholder:text-grafito/70 focus:border-tinta-2";
+  "min-h-20 rounded-xl border border-linea bg-superficie px-3 py-2 text-[15px] text-texto placeholder:text-grafito/70 focus:border-tinta-2";
 
 export function AreaTexto({ className = "", ...props }: React.ComponentProps<"textarea">) {
   return <textarea className={`${estiloArea} ${className}`} {...props} />;
@@ -56,7 +56,7 @@ export function EncabezadoVolver({
         href={href}
         aria-label={etiquetaVolver}
         title={etiquetaVolver}
-        className="grid size-10 shrink-0 place-items-center rounded-full border border-linea bg-white text-tinta hover:border-tinta-2"
+        className="grid size-10 shrink-0 place-items-center rounded-full border border-linea bg-superficie text-tinta hover:border-tinta-2"
       >
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
           <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -83,8 +83,10 @@ export function EnlaceBoton({
   return (
     <Link
       href={href}
-      className={`inline-flex h-10 items-center rounded-md px-4 text-[15px] font-semibold ${
-        primario ? "bg-tinta text-white hover:bg-tinta-2" : "border border-linea bg-white text-tinta hover:border-tinta-2"
+      className={`inline-flex h-11 items-center gap-2 rounded-xl px-4 text-[15px] font-semibold ${
+        primario
+          ? "bg-acento text-sobre-color shadow-[0_6px_18px_var(--brillo-1)] hover:bg-acento-2"
+          : "border border-linea bg-superficie text-tinta hover:border-acento"
       }`}
     >
       {children}
@@ -100,7 +102,7 @@ export const datosPaciente = (p: Pick<Paciente, "sexo" | "fechaNacimiento">) =>
 export function AvisoAlergias({ alergias }: { alergias: string | null }) {
   if (!alergias) return null;
   return (
-    <p className="rounded-md border border-agotado/30 bg-agotado/5 px-3 py-2 text-[15px] font-semibold text-agotado">
+    <p className="rounded-xl border border-agotado/30 bg-agotado/5 px-3 py-2 text-[15px] font-semibold text-agotado">
       Alergias: {alergias}
     </p>
   );
@@ -346,7 +348,7 @@ export function CamposConsulta({ datos, onChange }: { datos: DatosConsulta; onCh
               <label key={s.campo} className="flex flex-col gap-1">
                 <span className="text-[13px] text-grafito">{s.etiqueta}</span>
                 <span
-                  className={`flex items-center rounded-md border bg-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-tinta-2 ${
+                  className={`flex items-center rounded-xl border bg-superficie focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-tinta-2 ${
                     error ? "border-agotado" : "border-linea"
                   }`}
                 >
@@ -370,7 +372,7 @@ export function CamposConsulta({ datos, onChange }: { datos: DatosConsulta; onCh
                     placeholder={esPresion ? "120/80" : undefined}
                     aria-invalid={!!error}
                     aria-describedby={error ? `error-${s.campo}` : undefined}
-                    className="h-10 w-full min-w-0 rounded-md bg-transparent px-3 text-[15px] outline-none focus-visible:outline-none"
+                    className="h-10 w-full min-w-0 rounded-xl bg-transparent px-3 text-[15px] outline-none focus-visible:outline-none"
                   />
                   <span className="pr-3 text-[13px] text-grafito">{s.unidad}</span>
                 </span>
@@ -533,7 +535,7 @@ export function ArmadorReceta({
       />
 
       {receta.renglones.length === 0 ? (
-        <p className="rounded-md border border-dashed border-linea px-4 py-6 text-center text-[15px] text-grafito">
+        <p className="rounded-xl border border-dashed border-linea px-4 py-6 text-center text-[15px] text-grafito">
           Busca el primer medicamento. Si no agregas ninguno, la consulta se guarda sin receta.
         </p>
       ) : (
@@ -653,7 +655,7 @@ function BuscadorMedicamento({
         <ul
           id="opciones-medicamento"
           role="listbox"
-          className="absolute inset-x-0 top-full z-20 mt-1 max-h-96 divide-y divide-linea overflow-auto rounded-[10px] border border-linea bg-white shadow-lg"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-96 divide-y divide-linea overflow-auto rounded-2xl border border-linea bg-superficie shadow-lg"
         >
           {resultados.map((p, i) => {
             const e = estadoRecetado(p, 1);
@@ -754,7 +756,7 @@ function RenglonReceta({
   }
 
   return (
-    <li className="@container rounded-[10px] border border-linea bg-white">
+    <li className="@container rounded-2xl border border-linea bg-superficie">
       <div className="flex items-start gap-3 p-4">
         <span className="mt-2 w-6 shrink-0 text-[15px] font-bold text-grafito">{numero}.</span>
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -779,7 +781,7 @@ function RenglonReceta({
             )}
           </div>
           {alergia && (
-            <p className="rounded-md bg-agotado/5 px-2 py-1 text-[14px] font-semibold text-agotado">
+            <p className="rounded-xl bg-agotado/5 px-2 py-1 text-[14px] font-semibold text-agotado">
               Revisa: el paciente tiene anotada alergia a {alergia}.
             </p>
           )}
@@ -835,7 +837,7 @@ function RenglonReceta({
           onClick={onQuitar}
           aria-label={`Quitar ${r.medicamento}`}
           title="Quitar"
-          className="mt-1 grid size-8 shrink-0 place-items-center rounded-md text-grafito hover:bg-agotado/10 hover:text-agotado"
+          className="mt-1 grid size-8 shrink-0 place-items-center rounded-xl text-grafito hover:bg-agotado/10 hover:text-agotado"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
             <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -913,7 +915,7 @@ function ListaSugerencias({
         {lista.map((p) => {
           const alergia = posibleAlergia(alergias, nombreParaReceta(p));
           return (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-white px-3 py-2">
+            <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-superficie px-3 py-2">
               <span className="min-w-[14rem] flex-1">
                 <span className="block font-semibold text-tinta">{descripcion(p)}</span>
                 <span className="block text-[13px] text-grafito">

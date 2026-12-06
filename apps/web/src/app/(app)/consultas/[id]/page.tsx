@@ -443,7 +443,7 @@ function VersionesAnteriores({ versiones }: { versiones: VersionReceta[] }) {
       <ul className="flex flex-col gap-2">
         {versiones.map((v) => (
           <li key={v.version}>
-            <details className="rounded-md border border-linea">
+            <details className="rounded-xl border border-linea">
               <summary className="cursor-pointer px-3 py-2 text-[15px] font-semibold text-tinta">
                 Versión {v.version}, {fechaHora(v.creadoEn)}, {v.creadoPor}
               </summary>

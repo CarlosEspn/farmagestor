@@ -3,9 +3,9 @@ import type { ButtonHTMLAttributes, ComponentProps, ReactNode, SelectHTMLAttribu
 type Variante = "primario" | "secundario" | "peligro";
 
 const estilosBoton: Record<Variante, string> = {
-  primario: "bg-tinta text-white hover:bg-tinta-2",
-  secundario: "border border-linea bg-white text-tinta hover:border-tinta-2",
-  peligro: "border border-agotado/40 bg-white text-agotado hover:border-agotado",
+  primario: "bg-acento text-sobre-color hover:bg-acento-2 shadow-[0_6px_18px_var(--brillo-1)]",
+  secundario: "border border-linea bg-superficie text-tinta hover:border-acento",
+  peligro: "border border-agotado/40 bg-superficie text-agotado hover:border-agotado",
 };
 
 export function Boton({
@@ -15,7 +15,7 @@ export function Boton({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante }) {
   return (
     <button
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-60 ${estilosBoton[variante]} ${className}`}
+      className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${estilosBoton[variante]} ${className}`}
       {...props}
     />
   );
@@ -40,7 +40,7 @@ export function Campo({
 }
 
 const estiloEntrada =
-  "h-10 rounded-md border border-linea bg-white px-3 text-[15px] text-[#1f2633] placeholder:text-grafito/70 focus:border-tinta-2";
+  "h-11 rounded-xl border border-linea bg-superficie px-3 text-[15px] text-texto placeholder:text-grafito/70 focus:border-acento";
 
 export function Entrada({ className = "", ...props }: ComponentProps<"input">) {
   return <input className={`${estiloEntrada} ${className}`} {...props} />;
@@ -53,12 +53,12 @@ export function Selector({ className = "", ...props }: SelectHTMLAttributes<HTML
 export function Aviso({ tipo = "error", children }: { tipo?: "error" | "ok" | "alerta"; children: ReactNode }) {
   if (!children) return null;
   const color = {
-    error: "border-agotado/30 bg-agotado/5 text-agotado",
-    ok: "border-existe/30 bg-existe/5 text-existe",
-    alerta: "border-minimo/40 bg-minimo/10 text-[#6b4409]",
+    error: "border-agotado/30 bg-agotado/8 text-agotado",
+    ok: "border-existe/30 bg-existe/8 text-existe",
+    alerta: "border-minimo/40 bg-minimo/12 text-alerta",
   }[tipo];
   return (
-    <p role={tipo === "error" ? "alert" : "status"} className={`rounded-md border px-3 py-2 text-[14px] ${color}`}>
+    <p role={tipo === "error" ? "alert" : "status"} className={`rounded-xl border px-3.5 py-2.5 text-[14px] ${color}`}>
       {children}
     </p>
   );
@@ -94,8 +94,8 @@ export function Encabezado({ titulo, descripcion, accion }: { titulo: string; de
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-[28px] leading-tight font-bold text-tinta">{titulo}</h1>
-        {descripcion && <p className="mt-1 max-w-[60ch] text-[15px] text-grafito">{descripcion}</p>}
+        <h1 className="text-[30px] leading-tight font-bold text-tinta">{titulo}</h1>
+        {descripcion && <p className="mt-1.5 max-w-[60ch] text-[15px] text-grafito">{descripcion}</p>}
       </div>
       {accion}
     </header>
@@ -103,5 +103,34 @@ export function Encabezado({ titulo, descripcion, accion }: { titulo: string; de
 }
 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-[10px] border border-linea bg-white ${className}`}>{children}</section>;
+  return <section className={`vidrio rounded-2xl ${className}`}>{children}</section>;
+}
+
+/** Pestañas o botones de elegir uno (Todos / Por reabastecer…). */
+export function GrupoOpciones({ children, etiqueta, rol = "tablist" }: { children: ReactNode; etiqueta: string; rol?: "tablist" | "radiogroup" }) {
+  return (
+    <div className="vidrio flex flex-wrap gap-1 rounded-2xl p-1" role={rol} aria-label={etiqueta}>
+      {children}
+    </div>
+  );
+}
+
+/** Clases de una opción de GrupoOpciones, según esté elegida o no. */
+export const claseOpcion = (elegida: boolean) =>
+  `inline-flex min-h-9 items-center gap-2 rounded-xl px-3.5 text-[14px] font-semibold transition-colors ${
+    elegida ? "bg-activo text-sobre-activo shadow-[0_6px_18px_var(--brillo-1)]" : "text-grafito hover:bg-tinta-suave hover:text-tinta"
+  }`;
+
+/** Numerito junto a una opción o en el menú. */
+export function Contador({ n, tono = "neutro" }: { n: number; tono?: "neutro" | "alerta" | "peligro" }) {
+  const color = {
+    neutro: "bg-linea/70 text-tinta",
+    alerta: "bg-minimo/16 text-alerta",
+    peligro: "bg-agotado/14 text-agotado",
+  }[tono];
+  return (
+    <span className={`inline-grid h-[22px] min-w-[22px] place-items-center rounded-full px-1.5 text-[12px] font-bold ${color}`}>
+      {n}
+    </span>
+  );
 }

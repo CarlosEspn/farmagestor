@@ -38,12 +38,9 @@ function RegistroDiario() {
           <h1 className="text-[28px] leading-tight font-bold text-tinta">{esHoy ? "Consultas de hoy" : "Consultas"}</h1>
           <p className="mt-1 text-[15px] text-grafito">Registro diario de pacientes, {fechaLarga(dia)}.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <EnlaceBoton href="/consultas/pacientes">Pacientes</EnlaceBoton>
-          <EnlaceBoton href="/consultas/nueva" primario>
-            Nueva consulta
-          </EnlaceBoton>
-        </div>
+        <EnlaceBoton href="/consultas/nueva" primario>
+          Nueva consulta
+        </EnlaceBoton>
       </header>
 
       {/* Encabezado que solo sale al imprimir */}

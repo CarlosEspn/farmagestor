@@ -1,42 +1,147 @@
 @import "tailwindcss";
 
+/* Modo oscuro: lo activa el botón Claro / Oscuro del menú (queda guardado en ese navegador). */
+@custom-variant dark (&:where([data-tema="oscuro"], [data-tema="oscuro"] *));
+
 /*
-  Paleta tomada de la receta médica: tinta azul sobre papel gris claro.
-  El verde, ámbar y rojo se reservan para el estado de existencias,
-  así nunca se confunden con la marca.
+  Colores de la app. Cada uno tiene su versión clara (aquí) y oscura (más abajo),
+  así las pantallas no tienen que saber en qué modo están.
+  - tinta: títulos y texto importante (azul marino; en oscuro, casi blanco).
+  - acento: botones principales y lo que se puede tocar (azul brillante).
+  - verde, ámbar y rojo solo para estados (hay, poco, se acabó o caducó).
 */
-@theme {
+@theme static {
   --font-sans: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-titulo: "Sora Variable", "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, sans-serif;
 
-  --color-papel: #f2f4f7;
-  --color-tinta: #1b2f5e;
-  --color-tinta-2: #2e4a8c;
-  --color-tinta-suave: #e6ebf5;
-  --color-grafito: #566070;
-  --color-linea: #d6dbe3;
+  --color-papel: #edf1f8;
+  --color-superficie: #ffffff;
+  --color-borde: #ffffff;
+  --color-tinta: #14274e;
+  --color-texto: #16213a;
+  --color-grafito: #56627a;
+  --color-linea: #d5dce8;
 
-  --color-existe: #1e7a46;
+  --color-acento: #2a62f0;
+  --color-acento-2: #1d4fd4;
+  --color-sobre-color: #ffffff;
+  --color-tinta-2: #2a62f0;
+  --color-tinta-suave: #e3eafb;
+  --color-activo: #14274e;
+  --color-sobre-activo: #ffffff;
+
+  --color-existe: #17784a;
   --color-minimo: #a86a12;
+  --color-alerta: #7a4806;
   --color-agotado: #b42318;
 }
 
-html {
+:root {
+  --brillo-1: rgba(42, 98, 240, 0.2);
+  --brillo-2: rgba(20, 39, 78, 0.1);
+  --sombra: 0 1px 2px rgba(20, 39, 78, 0.06), 0 10px 30px rgba(20, 39, 78, 0.08);
+  --vidrio: rgba(255, 255, 255, 0.72);
   color-scheme: light;
+}
+
+/* Solo en pantalla: al imprimir siempre sale en claro, sobre papel blanco. */
+@media screen {
+  [data-tema="oscuro"] {
+    --color-papel: #060c1a;
+    --color-superficie: #0f1830;
+    --color-borde: rgba(150, 180, 255, 0.14);
+    --color-tinta: #e9eeff;
+    --color-texto: #dce3f5;
+    --color-grafito: #98a5c4;
+    --color-linea: #24314f;
+
+    --color-acento: #5b8cff;
+    --color-acento-2: #7da3ff;
+    --color-sobre-color: #06102a;
+    --color-tinta-2: #7da3ff;
+    --color-tinta-suave: #172650;
+    --color-activo: rgba(91, 140, 255, 0.22);
+    --color-sobre-activo: #ffffff;
+
+    --color-existe: #43d691;
+    --color-minimo: #f6b84b;
+    --color-alerta: #f6b84b;
+    --color-agotado: #ff7a6b;
+
+    --brillo-1: rgba(59, 110, 255, 0.3);
+    --brillo-2: rgba(0, 170, 255, 0.1);
+    --sombra: 0 0 0 1px rgba(91, 140, 255, 0.05), 0 14px 40px rgba(0, 0, 0, 0.45);
+    --vidrio: rgba(17, 28, 56, 0.62);
+    color-scheme: dark;
+  }
+}
+
+/* La receta y el ticket se ven como papel aunque la app esté en modo oscuro. */
+.siempre-claro {
+  --color-papel: #edf1f8;
+  --color-superficie: #ffffff;
+  --color-borde: #ffffff;
+  --color-tinta: #14274e;
+  --color-texto: #16213a;
+  --color-grafito: #56627a;
+  --color-linea: #d5dce8;
+  --color-acento: #2a62f0;
+  --color-acento-2: #1d4fd4;
+  --color-sobre-color: #ffffff;
+  --color-tinta-2: #2a62f0;
+  --color-tinta-suave: #e3eafb;
+  color-scheme: light;
+  color: var(--color-texto);
 }
 
 body {
   background: var(--color-papel);
-  color: #1f2633;
+  color: var(--color-texto);
   font-family: var(--font-sans);
   font-feature-settings: "tnum" 1;
 }
 
-/* Foco visible para quien usa teclado (muy común en caja). Va en "base" para que una pantalla pueda cambiarlo. */
+/* El brillo azul del fondo. Va fijo detrás de todo para que el vidrio tenga qué difuminar. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 560px at 92% -10%, var(--brillo-1), transparent 62%),
+    radial-gradient(760px 560px at 0% 105%, var(--brillo-2), transparent 60%);
+}
+
 @layer base {
+  h1 {
+    font-family: var(--font-titulo);
+    letter-spacing: -0.02em;
+  }
+
+  /* Foco visible para quien usa teclado (muy común en caja). Va en "base" para que una pantalla pueda cambiarlo. */
   :focus-visible {
-    outline: 2px solid var(--color-tinta-2);
+    outline: 2px solid var(--color-acento);
     outline-offset: 2px;
   }
+}
+
+/* Tarjeta de vidrio: deja ver el brillo del fondo, difuminado. */
+@utility vidrio {
+  background: var(--vidrio);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--color-borde);
+  box-shadow: var(--sombra);
+}
+
+@utility sombra {
+  box-shadow: var(--sombra);
+}
+
+/* Resplandor azul de lo principal (botón de cobrar, tarjeta de vender). */
+@utility brillo {
+  box-shadow: 0 14px 40px var(--brillo-1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -53,6 +158,14 @@ body {
   body {
     background: white;
   }
+  body::before {
+    display: none;
+  }
+  .vidrio {
+    background: white;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
   .no-imprimir {
     display: none !important;
   }
@@ -63,14 +176,14 @@ body {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: white;
+  background: var(--color-superficie);
   box-shadow: inset 0 -1px 0 var(--color-linea);
 }
 .encabezado-fijo th:first-child {
-  border-top-left-radius: 10px;
+  border-top-left-radius: 16px;
 }
 .encabezado-fijo th:last-child {
-  border-top-right-radius: 10px;
+  border-top-right-radius: 16px;
 }
 @media print {
   .encabezado-fijo th {

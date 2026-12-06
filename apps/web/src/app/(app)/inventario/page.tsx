@@ -12,6 +12,8 @@ import {
   type UbicacionForm,
 } from "@/components/inventario-campos";
 import { InventarioConsulta } from "@/components/inventario-consulta";
+import { PestanasInventario, useContadores, type Filtro } from "@/components/inventario-pestanas";
+import { Icono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -21,7 +23,6 @@ import {
   estadoCaducidad,
   estadoExistencia,
   limiteMeses,
-  mesCaducidad,
   ubicacion,
   type Producto,
 } from "@/lib/productos";
@@ -29,14 +30,6 @@ import { hoy } from "@/lib/suscripcion";
 import { useSesion } from "@/lib/sesion";
 import { useLista } from "@/lib/use-lista";
 import { textoError, useMensaje } from "@/lib/use-mensaje";
-
-type Filtro = "activos" | "reabastecer" | "inactivos";
-
-const FILTROS: { valor: Filtro; nombre: string }[] = [
-  { valor: "activos", nombre: "Todos" },
-  { valor: "reabastecer", nombre: "Por reabastecer" },
-  { valor: "inactivos", nombre: "Desactivados" },
-];
 
 export default function InventarioPage() {
   const { perfil } = useSesion();
@@ -50,6 +43,11 @@ export default function InventarioPage() {
 
 function Inventario() {
   const [filtro, setFiltro] = useState<Filtro>("activos");
+  // Si llegan con ?filtro=reabastecer (desde otra pantalla), abre esa pestaña.
+  useEffect(() => {
+    const f = new URLSearchParams(window.location.search).get("filtro");
+    if (f === "reabastecer" || f === "inactivos") setFiltro(f);
+  }, []);
   const [texto, setTexto] = useState("");
   const [buscar, setBuscar] = useState("");
   const [creando, setCreando] = useState(false);
@@ -69,42 +67,20 @@ function Inventario() {
     a.localeCompare(b, "es", { numeric: true }),
   );
   const datos = todos && estante ? todos.filter((p) => (estante === "-" ? !p.estante : p.estante === estante)) : todos;
-  const [resumen, setResumen] = useState<ResumenCaducidades | null>(null);
-  useEffect(() => {
-    api<ResumenCaducidades>("/productos/caducidades/resumen")
-      .then(setResumen)
-      .catch(() => {});
-  }, [todos]);
-  const avisosCaducidad = (resumen?.caducados ?? 0) + (resumen?.porCaducar ?? 0);
+  const contadores = useContadores(todos);
 
   return (
     <>
       <Encabezado
         titulo="Inventario"
-        descripcion="Tus medicamentos, cuántos hay de cada uno y lo que hay que volver a pedir."
+        descripcion="Tus medicamentos, cuántos hay de cada uno y dónde están acomodados."
         accion={
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/inventario/caducidades"
-              className="inline-flex h-10 items-center gap-2 rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
-            >
-              Por caducar
-              {avisosCaducidad > 0 && (
-                <span
-                  className={`rounded-full px-2 text-[13px] text-white ${resumen!.caducados > 0 ? "bg-agotado" : "bg-minimo"}`}
-                >
-                  {avisosCaducidad}
-                </span>
-              )}
-            </Link>
-            <Link
-              href="/inventario/reabastecer"
-              className="inline-flex h-10 items-center rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
-            >
-              Por reabastecer
-            </Link>
-            {!creando && <Boton onClick={() => setCreando(true)}>Nuevo producto</Boton>}
-          </div>
+          !creando && (
+            <Boton onClick={() => setCreando(true)}>
+              <Icono nombre="mas" tamano={18} />
+              Nuevo producto
+            </Boton>
+          )
         }
       />
 
@@ -128,25 +104,22 @@ function Inventario() {
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-md border border-linea bg-white p-1" role="tablist" aria-label="Filtro">
-          {FILTROS.map((f) => (
-            <button
-              key={f.valor}
-              role="tab"
-              aria-selected={filtro === f.valor}
-              onClick={() => setFiltro(f.valor)}
-              className={`rounded px-3 py-1.5 text-[14px] font-semibold ${
-                filtro === f.valor ? "bg-tinta text-white" : "text-tinta hover:bg-tinta-suave"
-              }`}
-            >
-              {f.nombre}
-            </button>
-          ))}
-        </div>
-        <div className="flex w-full max-w-lg flex-wrap gap-2 sm:w-auto">
+      <div className="mb-4 flex flex-col gap-3">
+        <PestanasInventario actual={filtro} contadores={contadores} onFiltro={setFiltro} />
+        <div className="flex flex-wrap gap-2">
+          <label className="vidrio flex min-w-0 flex-1 basis-72 items-center gap-2.5 rounded-xl px-3.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-acento">
+            <Icono nombre="buscar" tamano={18} className="shrink-0 text-grafito" />
+            <input
+              type="search"
+              placeholder="Buscar por nombre, sustancia o código"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-texto outline-none placeholder:text-grafito/70"
+              aria-label="Buscar producto"
+            />
+          </label>
           {estantes.length > 0 && (
-            <Selector value={estante} onChange={(e) => setEstante(e.target.value)} aria-label="Filtrar por estante" className="w-48">
+            <Selector value={estante} onChange={(e) => setEstante(e.target.value)} aria-label="Filtrar por estante" className="w-52">
               <option value="">Todos los estantes</option>
               {estantes.map((e) => (
                 <option key={e} value={e}>
@@ -156,18 +129,25 @@ function Inventario() {
               <option value="-">Sin ubicación</option>
             </Selector>
           )}
-          <Entrada
-            type="search"
-            placeholder="Buscar por nombre, sustancia o código"
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            className="min-w-0 flex-1 sm:w-72"
-            aria-label="Buscar producto"
-          />
         </div>
       </div>
 
       <Aviso>{error}</Aviso>
+
+      {filtro === "reabastecer" && datos && datos.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-minimo/40 bg-minimo/10 px-5 py-3.5">
+          <p className="text-[15px] font-semibold text-alerta">
+            Estos productos llegaron a su mínimo. Arma el pedido con lo que te recomienda la app.
+          </p>
+          <Link
+            href="/inventario/reabastecer"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-acento px-4 text-[15px] font-semibold text-sobre-color hover:bg-acento-2"
+          >
+            Armar el pedido
+            <Icono nombre="flecha" tamano={16} />
+          </Link>
+        </div>
+      )}
 
       {datos && datos.length === 0 && (
         <Panel className="p-6 text-[15px] text-grafito">
@@ -186,7 +166,7 @@ function Inventario() {
       {datos && datos.length > 0 && (
         <Panel>
           {/* Los títulos se quedan fijos arriba al hacer scroll. */}
-          <div className="sticky top-0 z-10 hidden grid-cols-[1fr_120px_100px_170px_92px] gap-4 rounded-t-[10px] border-b border-linea bg-white px-5 py-2 text-[13px] font-semibold text-grafito md:grid">
+          <div className="sticky top-0 z-10 hidden grid-cols-[1fr_120px_100px_170px_92px] gap-4 rounded-t-2xl border-b border-linea bg-superficie px-5 py-2 text-[13px] font-semibold text-grafito md:grid">
             <span>Producto</span>
             <span>Código</span>
             <span className="text-right">Precio</span>
@@ -218,18 +198,27 @@ function FilaProducto({ producto: p, onCambio }: { producto: Producto; onCambio:
         <div className="min-w-0">
           <p className="text-[16px] font-semibold text-tinta">{p.nombre}</p>
           {detalle && <p className="text-[14px] text-grafito">{detalle}</p>}
-          {(p.esAntibiotico || p.requiereReceta) && (
-            <p className="mt-0.5 text-[13px] font-semibold text-tinta-2">
-              {p.esAntibiotico ? "Antibiótico: pide receta" : "Requiere receta"}
-            </p>
-          )}
-          <p className={`mt-0.5 text-[13px] ${donde ? "text-tinta" : "text-grafito"}`}>{donde || "Sin ubicación"}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {donde ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-tinta-suave px-2.5 py-0.5 text-[13px] font-semibold text-tinta">
+                <Icono nombre="inventario" tamano={13} className="text-acento" />
+                {donde}
+              </span>
+            ) : (
+              <span className="text-[13px] text-grafito">Sin ubicación</span>
+            )}
+            {(p.esAntibiotico || p.requiereReceta) && (
+              <span className="inline-flex items-center rounded-full bg-minimo/14 px-2.5 py-0.5 text-[13px] font-semibold text-alerta">
+                {p.esAntibiotico ? "Antibiótico: pide receta" : "Requiere receta"}
+              </span>
+            )}
+          </div>
         </div>
         <span className="text-[14px] text-grafito">{p.codigoBarras ?? "Sin código"}</span>
         <span className="text-[15px] md:text-right">{pesos(p.precio)}</span>
         <div>
           <p className="flex items-baseline gap-2">
-            <span className="text-[18px] font-bold">{p.existencia}</span>
+            <span className="font-titulo text-[20px] font-bold text-tinta">{p.existencia}</span>
             <Etiqueta tono={estado.tono}>{estado.texto}</Etiqueta>
           </p>
           <p className="text-[13px] text-grafito">Mínimo {p.stockMinimo}</p>
@@ -268,8 +257,8 @@ function Administrar({ producto: p, onCambio }: { producto: Producto; onCambio: 
             key={s.valor}
             onClick={() => setSeccion(s.valor)}
             aria-pressed={seccion === s.valor}
-            className={`rounded-md border px-3 py-1.5 text-[14px] font-semibold ${
-              seccion === s.valor ? "border-tinta bg-tinta text-white" : "border-linea bg-white text-tinta"
+            className={`rounded-xl border px-3 py-1.5 text-[14px] font-semibold ${
+              seccion === s.valor ? "border-activo bg-activo text-sobre-activo" : "border-linea bg-superficie text-tinta"
             }`}
           >
             {s.nombre}
@@ -333,7 +322,7 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
   return (
     <form onSubmit={guardar} className="flex flex-col gap-4">
       {actual && (
-        <p className="w-fit rounded-md border border-tinta-2/30 bg-tinta-suave px-3 py-2 text-[15px] font-semibold text-tinta">
+        <p className="w-fit rounded-xl border border-tinta-2/30 bg-tinta-suave px-3 py-2 text-[15px] font-semibold text-tinta">
           Acomódalo en: {actual}
         </p>
       )}
@@ -382,12 +371,6 @@ interface Lote {
   caduca: string;
   existencia: number;
   recibido: number;
-}
-
-interface ResumenCaducidades {
-  caducados: number;
-  piezasCaducadas: number;
-  porCaducar: number;
 }
 
 /** Los lotes del producto: anotar caducidad de lo que ya había, corregir y dar de baja. */
@@ -512,7 +495,7 @@ function FilaLote({
       </tr>
       {modo !== "ver" && (
         <tr>
-          <td colSpan={4} className="bg-white px-3 py-3">
+          <td colSpan={4} className="bg-superficie px-3 py-3">
             {modo === "corregir" ? (
               <form
                 className="flex flex-wrap items-end gap-3"
@@ -604,7 +587,7 @@ function AnotarCaducidad({
   }
 
   return (
-    <form onSubmit={guardar} className="rounded-md border border-linea bg-white p-4">
+    <form onSubmit={guardar} className="rounded-xl border border-linea bg-superficie p-4">
       <p className="mb-3 text-[15px]">
         <span className="font-semibold text-tinta">
           {libres} {libres === 1 ? "pieza" : "piezas"} sin caducidad anotada.

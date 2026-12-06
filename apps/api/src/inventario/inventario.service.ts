@@ -445,6 +445,19 @@ export class InventarioService {
     return r;
   }
 
+  /** Números para el menú y las pestañas del inventario. */
+  async contadores(user: SessionUser) {
+    const [p] = await this.db
+      .select({
+        activos: sql<number>`count(*) filter (where ${productos.activo})::int`,
+        reabastecer: sql<number>`count(*) filter (where ${productos.activo} and ${productos.existencia} <= ${productos.stockMinimo})::int`,
+        inactivos: sql<number>`count(*) filter (where not ${productos.activo})::int`,
+      })
+      .from(productos)
+      .where(eq(productos.farmaciaId, farmaciaDe(user)));
+    return { ...p, ...(await this.resumenCaducidades(user)) };
+  }
+
   private deSuFarmacia(user: SessionUser, id: string) {
     return and(eq(productos.id, id), eq(productos.farmaciaId, farmaciaDe(user)));
   }

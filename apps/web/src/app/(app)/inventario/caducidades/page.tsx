@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { SoloPara } from "@/components/permiso";
-import { Aviso, Boton, Campo, Entrada, Etiqueta, Panel } from "@/components/ui";
+import { PestanasInventario, useContadores } from "@/components/inventario-pestanas";
+import { Aviso, Boton, Campo, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import { descripcion, estadoCaducidad, limiteMeses, mesCaducidad, ubicacion, type Ubicacion } from "@/lib/productos";
 import { hoy } from "@/lib/suscripcion";
@@ -43,6 +43,7 @@ export default function CaducidadesPage() {
 function Caducidades() {
   const [meses, setMeses] = useState(3);
   const { datos, error, recargar } = useLista<LoteCaducidad>(`/productos/caducidades?meses=${meses}`);
+  const contadores = useContadores(datos);
   const [mensaje, setMensaje] = useMensaje(6000);
   const caducados = datos?.filter((l) => l.caducado) ?? [];
   const pronto = datos?.filter((l) => !l.caducado) ?? [];
@@ -50,20 +51,12 @@ function Caducidades() {
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-center gap-4 print:hidden">
-        <Link
-          href="/inventario"
-          aria-label="Volver al inventario"
-          title="Volver al inventario"
-          className="grid size-10 place-items-center rounded-full border border-linea bg-white text-tinta hover:border-tinta-2"
-        >
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
-            <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] leading-tight font-bold text-tinta">Por caducar</h1>
-          <p className="text-[15px] text-grafito">Véndelo primero, ofrécelo o devuélvelo al proveedor. Lo caducado se saca del inventario.</p>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-4 print:hidden">
+        <div className="min-w-0">
+          <h1 className="text-[30px] leading-tight font-bold text-tinta">Por caducar</h1>
+          <p className="mt-1.5 max-w-[60ch] text-[15px] text-grafito">
+            Véndelo primero, ofrécelo o devuélvelo al proveedor. Lo caducado se saca del inventario.
+          </p>
         </div>
         {datos && datos.length > 0 && (
           <Boton variante="secundario" onClick={() => window.print()}>
@@ -72,6 +65,10 @@ function Caducidades() {
         )}
       </header>
 
+      <div className="mb-5 print:hidden">
+        <PestanasInventario actual="caducidades" contadores={contadores} />
+      </div>
+
       <div className="mb-4 hidden print:block">
         <p className="text-[18px] font-bold">Lista de caducidades</p>
         <p className="text-[13px]">Caducados y lo que caduca en los próximos {meses === 1 ? "mes" : `${meses} meses`}.</p>
@@ -79,21 +76,19 @@ function Caducidades() {
 
       <div className="mb-5 flex flex-wrap items-center gap-3 print:hidden">
         <span className="text-[14px] font-semibold text-tinta">Avisar con</span>
-        <div className="flex gap-1 rounded-md border border-linea bg-white p-1" role="tablist" aria-label="Con cuánto tiempo avisar">
+        <GrupoOpciones etiqueta="Con cuánto tiempo avisar" rol="radiogroup">
           {PLAZOS.map((p) => (
             <button
               key={p.meses}
-              role="tab"
-              aria-selected={meses === p.meses}
+              role="radio"
+              aria-checked={meses === p.meses}
               onClick={() => setMeses(p.meses)}
-              className={`rounded px-3 py-1.5 text-[14px] font-semibold ${
-                meses === p.meses ? "bg-tinta text-white" : "text-tinta hover:bg-tinta-suave"
-              }`}
+              className={claseOpcion(meses === p.meses)}
             >
               {p.nombre}
             </button>
           ))}
-        </div>
+        </GrupoOpciones>
         <span className="text-[14px] text-grafito">de anticipación</span>
       </div>
 

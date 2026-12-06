@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SoloPara } from "@/components/permiso";
-import { Aviso, Boton, Entrada, Etiqueta, Panel } from "@/components/ui";
+import { Aviso, Boton, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { descargarPedidoExcel } from "@/lib/excel-pedido";
 import { descripcion, estadoExistencia, ubicacion } from "@/lib/productos";
 import { COBERTURAS, recomendar, type ProductoReabastecer, type Recomendacion } from "@/lib/recomendacion";
@@ -144,7 +144,7 @@ function Reabastecer() {
           href="/inventario"
           aria-label="Volver al inventario"
           title="Volver al inventario"
-          className="no-imprimir grid size-10 place-items-center rounded-full border border-linea bg-white text-tinta hover:border-tinta-2"
+          className="no-imprimir grid size-10 place-items-center rounded-full border border-linea bg-superficie text-tinta hover:border-tinta-2"
         >
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
             <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -181,21 +181,19 @@ function Reabastecer() {
             />
             <div className="flex items-center gap-3">
               <span className="text-[14px] font-semibold text-tinta">Recomendar para</span>
-              <div className="flex gap-1 rounded-md border border-linea bg-white p-1" role="radiogroup" aria-label="Recomendar para">
+              <GrupoOpciones etiqueta="Recomendar para" rol="radiogroup">
                 {COBERTURAS.map((c) => (
                   <button
                     key={c.dias}
                     role="radio"
                     aria-checked={dias === c.dias}
                     onClick={() => setDias(c.dias)}
-                    className={`rounded px-3 py-1.5 text-[14px] font-semibold ${
-                      dias === c.dias ? "bg-tinta text-white" : "text-tinta hover:bg-tinta-suave"
-                    }`}
+                    className={claseOpcion(dias === c.dias)}
                   >
                     {c.nombre}
                   </button>
                 ))}
-              </div>
+              </GrupoOpciones>
             </div>
           </div>
 
@@ -212,7 +210,7 @@ function Reabastecer() {
                       onChange={(e) => marcarTodos(e.target.checked)}
                       aria-label="Marcar todos"
                       title="Marcar todos"
-                      className="size-4 accent-tinta"
+                      className="size-4 accent-acento"
                     />
                   </th>
                   <th className="px-3 py-2 font-semibold print:pl-0">Producto</th>
@@ -251,7 +249,7 @@ function Reabastecer() {
                           checked={sel.marcado}
                           onChange={(e) => marcar(p.id, e.target.checked)}
                           aria-label={`Pedir ${descripcion(p)}`}
-                          className="mt-1 size-4 accent-tinta"
+                          className="mt-1 size-4 accent-acento"
                         />
                       </td>
                       <td className="px-3 py-3 print:pl-0">
@@ -274,7 +272,7 @@ function Reabastecer() {
                           onClick={() => cambiar(p.id, { cantidad: String(r.recomendado), marcado: true })}
                           disabled={sel.cantidad === String(r.recomendado)}
                           title="Usar la cantidad recomendada"
-                          className="rounded-md px-2 py-1 font-bold text-tinta-2 enabled:underline enabled:underline-offset-4 enabled:hover:bg-tinta-suave disabled:cursor-default"
+                          className="rounded-xl px-2 py-1 font-bold text-tinta-2 enabled:underline enabled:underline-offset-4 enabled:hover:bg-tinta-suave disabled:cursor-default"
                         >
                           {r.recomendado}
                         </button>
@@ -290,7 +288,7 @@ function Reabastecer() {
                           onChange={(e) => cambiar(p.id, { cantidad: e.target.value, marcado: true })}
                           aria-label={`Cantidad a pedir de ${descripcion(p)}`}
                           aria-invalid={invalida}
-                          className={`h-9 w-20 rounded-md border bg-white px-2 text-right text-[16px] font-bold print:h-auto print:border-0 print:p-0 ${
+                          className={`h-9 w-20 rounded-xl border bg-superficie px-2 text-right text-[16px] font-bold print:h-auto print:border-0 print:p-0 ${
                             invalida ? "border-agotado" : "border-linea focus:border-tinta-2"
                           }`}
                         />

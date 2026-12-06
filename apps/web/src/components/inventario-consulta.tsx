@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Aviso, Encabezado, Entrada, Etiqueta, Panel } from "@/components/ui";
+import { Aviso, claseOpcion, Encabezado, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { precioPorUnidad, type Medicamento } from "@/lib/consultorio";
 import { pesos } from "@/lib/dinero";
 import { descripcion, estadoExistencia } from "@/lib/productos";
@@ -47,21 +47,19 @@ export function InventarioConsulta() {
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-md border border-linea bg-white p-1" role="tablist" aria-label="Qué mostrar">
+        <GrupoOpciones etiqueta="Qué mostrar" rol="tablist">
           {VISTAS.map((v) => (
             <button
               key={v.valor}
               role="tab"
               aria-selected={ver === v.valor}
               onClick={() => setVer(v.valor)}
-              className={`rounded px-3 py-1.5 text-[14px] font-semibold ${
-                ver === v.valor ? "bg-tinta text-white" : "text-tinta hover:bg-tinta-suave"
-              }`}
+              className={claseOpcion(ver === v.valor)}
             >
               {v.nombre}
             </button>
           ))}
-        </div>
+        </GrupoOpciones>
         <Entrada
           type="search"
           placeholder="Nombre, sustancia o tipo (analgésico…)"
@@ -91,7 +89,7 @@ export function InventarioConsulta() {
           </p>
           <Panel>
             {/* Los títulos se quedan fijos arriba al hacer scroll. */}
-            <div className="sticky top-0 z-10 hidden grid-cols-[1fr_130px_150px] gap-4 rounded-t-[10px] border-b border-linea bg-white px-5 py-2 text-[13px] font-semibold text-grafito md:grid">
+            <div className="sticky top-0 z-10 hidden grid-cols-[1fr_130px_150px] gap-4 rounded-t-2xl border-b border-linea bg-superficie px-5 py-2 text-[13px] font-semibold text-grafito md:grid">
               <span>Medicamento</span>
               <span className="text-right">Precio</span>
               <span>Existencia</span>

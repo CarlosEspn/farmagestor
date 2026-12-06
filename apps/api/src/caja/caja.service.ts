@@ -431,14 +431,19 @@ export class CajaService {
     };
   }
 
-  /** Ventas del día. El cajero ve las suyas; el gerente, las de toda la farmacia. */
-  listarVentas(user: SessionUser, dia?: string) {
+  /** Ventas de un día. El cajero ve las suyas; el gerente, las de toda la farmacia. */
+  private ventasDelDia(user: SessionUser, dia?: string) {
     const fecha = dia && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : hoy();
     const condiciones = [
       eq(ventas.farmaciaId, farmaciaDe(user)),
       sql`(${ventas.creadoEn} at time zone ${ZONA_HORARIA})::date = ${fecha}::date`,
     ];
     if (user.rol !== 'GERENTE') condiciones.push(eq(ventas.usuarioId, user.id));
+    return condiciones;
+  }
+
+  listarVentas(user: SessionUser, dia?: string) {
+    const condiciones = this.ventasDelDia(user, dia);
     return this.db
       .select({
         id: ventas.id,
@@ -455,6 +460,19 @@ export class CajaService {
       .innerJoin(usuarios, eq(usuarios.id, ventas.usuarioId))
       .where(and(...condiciones))
       .orderBy(desc(ventas.folio));
+  }
+
+  /** Lo que más se vendió en el día (en piezas), sin contar ventas canceladas. */
+  masVendidos(user: SessionUser, dia?: string) {
+    const piezas = sql<number>`sum(${detalleVenta.cantidad})::int`;
+    return this.db
+      .select({ productoId: detalleVenta.productoId, nombre: sql<string>`min(${detalleVenta.descripcion})`, piezas })
+      .from(detalleVenta)
+      .innerJoin(ventas, eq(ventas.id, detalleVenta.ventaId))
+      .where(and(...this.ventasDelDia(user, dia), eq(ventas.estado, 'PAGADA')))
+      .groupBy(detalleVenta.productoId)
+      .orderBy(desc(piezas), sql`min(${detalleVenta.descripcion})`)
+      .limit(5);
   }
 
   /** Solo el gerente cancela: la venta queda marcada y los productos regresan al inventario. */

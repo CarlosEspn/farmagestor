@@ -69,26 +69,26 @@ export default function RecetaPage() {
   ].filter(Boolean);
 
   return (
-    <div className="flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
+    <div className="siempre-claro flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
       {/* Margen 0 en la hoja para que el navegador no imprima la fecha ni la dirección de la página; el margen lo da la receta. */}
       <style>{`@page { size: 8.5in 5.5in; margin: 0; }`}</style>
 
       <div className="no-imprimir flex gap-2">
         <button
           onClick={() => window.print()}
-          className="h-10 rounded-md bg-tinta px-4 text-[15px] font-semibold text-white hover:bg-tinta-2"
+          className="h-10 rounded-xl bg-acento px-4 text-[15px] font-semibold text-sobre-color hover:bg-acento-2"
         >
           Imprimir
         </button>
         <button
           onClick={() => window.close()}
-          className="h-10 rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta"
+          className="h-10 rounded-xl border border-linea bg-superficie px-4 text-[15px] font-semibold text-tinta"
         >
           Cerrar
         </button>
       </div>
 
-      <article className="flex min-h-[5.5in] w-[8.5in] flex-col bg-white px-[0.45in] py-[0.35in] text-[12px] leading-snug text-black shadow-sm print:min-h-0 print:w-full print:box-decoration-clone print:px-[0.45in] print:py-[0.35in] print:shadow-none">
+      <article className="flex min-h-[5.5in] w-[8.5in] flex-col bg-superficie px-[0.45in] py-[0.35in] text-[12px] leading-snug text-black shadow-sm print:min-h-0 print:w-full print:box-decoration-clone print:px-[0.45in] print:py-[0.35in] print:shadow-none">
         <header className="flex items-start justify-between gap-6 border-b-2 border-tinta pb-2.5">
           <div className="flex items-center gap-3">
             {farmacia.logoVersion && (

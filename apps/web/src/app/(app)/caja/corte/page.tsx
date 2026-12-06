@@ -56,7 +56,7 @@ function CorteDeCaja() {
           href="/caja"
           aria-label="Volver a la caja"
           title="Volver a la caja"
-          className="grid size-10 place-items-center rounded-full border border-linea bg-white text-tinta hover:border-tinta-2"
+          className="grid size-10 place-items-center rounded-full border border-linea bg-superficie text-tinta hover:border-tinta-2"
         >
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
             <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -187,7 +187,7 @@ function ResultadoCorte({ corte }: { corte: Corte }) {
         <Boton onClick={() => window.print()}>Imprimir corte</Boton>
         <Link
           href="/caja"
-          className="inline-flex h-10 items-center rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
+          className="inline-flex h-10 items-center rounded-xl border border-linea bg-superficie px-4 text-[15px] font-semibold text-tinta hover:border-tinta-2"
         >
           Volver a la caja
         </Link>

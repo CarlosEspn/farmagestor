@@ -43,26 +43,26 @@ export default function TicketPage() {
   const piezas = venta.items.reduce((s, i) => s + i.cantidad, 0);
 
   return (
-    <div className="flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
+    <div className="siempre-claro flex min-h-screen flex-col items-center gap-4 bg-papel py-8 print:block print:bg-white print:p-0">
       {/* Margen 0 en la hoja para que el navegador no imprima la fecha ni la dirección de la página; el margen lo da el ticket. */}
       <style>{`@page { size: 80mm auto; margin: 0; }`}</style>
 
       <div className="no-imprimir flex gap-2">
         <button
           onClick={() => window.print()}
-          className="h-10 rounded-md bg-tinta px-4 text-[15px] font-semibold text-white hover:bg-tinta-2"
+          className="h-10 rounded-xl bg-acento px-4 text-[15px] font-semibold text-sobre-color hover:bg-acento-2"
         >
           Imprimir
         </button>
         <button
           onClick={() => window.close()}
-          className="h-10 rounded-md border border-linea bg-white px-4 text-[15px] font-semibold text-tinta"
+          className="h-10 rounded-xl border border-linea bg-superficie px-4 text-[15px] font-semibold text-tinta"
         >
           Cerrar
         </button>
       </div>
 
-      <article className="w-[72mm] bg-white px-[3mm] py-[4mm] text-[12px] leading-snug text-black shadow-sm print:mx-auto print:w-full print:max-w-[80mm] print:p-[3mm] print:shadow-none">
+      <article className="w-[72mm] bg-superficie px-[3mm] py-[4mm] text-[12px] leading-snug text-black shadow-sm print:mx-auto print:w-full print:max-w-[80mm] print:p-[3mm] print:shadow-none">
         <header className="flex flex-col items-center text-center">
           {farmacia.logoVersion && (
             <img

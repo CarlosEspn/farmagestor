@@ -457,7 +457,7 @@ function CancelarPago({
   }
 
   return (
-    <form onSubmit={confirmar} className="flex flex-col gap-3 rounded-md border border-agotado/30 bg-agotado/5 p-4">
+    <form onSubmit={confirmar} className="flex flex-col gap-3 rounded-xl border border-agotado/30 bg-agotado/5 p-4">
       <p className="text-[15px] font-bold text-agotado">Cancelar este pago</p>
       <p className="max-w-[70ch] text-[14px]">
         Úsalo si devolviste el dinero o el pago no entró. Al cancelarlo, la farmacia {consecuencia(pago.venceAntes)}. El

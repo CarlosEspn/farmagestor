@@ -220,6 +220,23 @@ describe('inventario y caja', () => {
     assert.equal(delGerente.body.find((v) => v.id === venta1.id).estado, 'CANCELADA');
   });
 
+  test('lo más vendido del día no cuenta canceladas', async () => {
+    const r = await gerente('GET', '/caja/mas-vendidos');
+    assert.equal(r.status, 200);
+    assert.ok(r.body.length >= 1);
+    assert.ok(r.body.every((p) => p.piezas > 0 && typeof p.nombre === 'string'));
+    assert.equal(r.body.find((p) => p.productoId === paracetamol.id), undefined); // su venta se canceló
+    assert.equal((await cajero('GET', '/caja/mas-vendidos')).status, 200);
+  });
+
+  test('contadores del menú', async () => {
+    const r = await gerente('GET', '/productos/contadores');
+    assert.equal(r.status, 200);
+    for (const k of ['activos', 'reabastecer', 'inactivos', 'caducados', 'porCaducar']) assert.equal(typeof r.body[k], 'number');
+    assert.ok(r.body.activos >= 2);
+    assert.equal((await cajero('GET', '/productos/contadores')).status, 403);
+  });
+
   test('corte de caja', async () => {
     const r = await cajero('POST', '/caja/turno/cerrar', { efectivoContado: 500 });
     assert.equal(r.status, 201);

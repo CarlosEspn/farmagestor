@@ -68,3 +68,13 @@ export function estadoExistencia(existencia: number, minimo: number) {
   if (existencia <= minimo) return { tono: "alerta" as const, texto: "Por reabastecer" };
   return { tono: "ok" as const, texto: "Hay existencia" };
 }
+
+/** Cuántos productos hay en cada pestaña del inventario y cuántos lotes caducados o por caducar. */
+export interface Contadores {
+  activos: number;
+  reabastecer: number;
+  inactivos: number;
+  caducados: number;
+  piezasCaducadas: number;
+  porCaducar: number;
+}
