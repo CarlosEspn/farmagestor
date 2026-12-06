@@ -26,13 +26,14 @@ import {
 } from '../db/schema.js';
 import { versionLogo } from '../farmacias/farmacias.service.js';
 import { patronBusqueda } from '../inventario/inventario.service.js';
+import { caducadasPorProducto, descontarVenta, regresarVenta } from '../inventario/lotes.js';
 import { hoy, ZONA_HORARIA } from '../suscripcion/fechas.js';
 import type { AbrirTurnoDto, CancelarVentaDto, CerrarTurnoDto, VentaDto } from './caja.schemas.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
-/** Lo que la caja necesita saber de un producto. */
-const columnasCaja = {
+/** Lo que la caja necesita saber de un producto (es función porque "caducadas" depende del día). */
+const columnasCaja = () => ({
   id: productos.id,
   nombre: productos.nombre,
   sustanciaActiva: productos.sustanciaActiva,
@@ -43,7 +44,13 @@ const columnasCaja = {
   existencia: productos.existencia,
   requiereReceta: productos.requiereReceta,
   esAntibiotico: productos.esAntibiotico,
-};
+  estante: productos.estante,
+  nivel: productos.nivel,
+  espacio: productos.espacio,
+  // Piezas caducadas: no se pueden vender.
+  // "productos"."id" va escrito completo: dentro de la subconsulta, "id" solo sería el del lote.
+  caducadas: sql<number>`(select coalesce(sum(l.existencia), 0)::int from lotes l where l.producto_id = "productos"."id" and l.existencia > 0 and l.caduca < ${hoy()}::date)`,
+});
 
 /** Nombre que sale en el ticket: "Paracetamol 500 mg tabletas". */
 const descripcionDe = (p: { nombre: string; concentracion: string | null; presentacion: string | null }) =>
@@ -61,7 +68,7 @@ export class CajaService {
     if (!q) return [];
     const patron = patronBusqueda(q);
     return this.db
-      .select(columnasCaja)
+      .select(columnasCaja())
       .from(productos)
       .where(
         and(
@@ -183,6 +190,8 @@ export class CajaService {
         .orderBy(asc(productos.id))
         .for('update');
 
+      // Lo caducado no se vende: si todo lo que queda está caducado se bloquea.
+      const caducadas = await caducadasPorProducto(tx, ids);
       let totalCentavos = 0;
       const renglones = ids.map((id) => {
         const p = filas.find((f) => f.id === id);
@@ -190,6 +199,14 @@ export class CajaService {
         const cantidad = cantidades.get(id)!;
         if (p.existencia < cantidad) {
           throw new ConflictException(`Solo hay ${p.existencia} de ${descripcionDe(p)}`);
+        }
+        const vendibles = p.existencia - (caducadas.get(id) ?? 0);
+        if (vendibles < cantidad) {
+          throw new ConflictException(
+            vendibles <= 0
+              ? `Todo lo que queda de ${descripcionDe(p)} está caducado; no se puede vender`
+              : `Solo hay ${vendibles} de ${descripcionDe(p)} sin caducar`,
+          );
         }
         const subtotal = aCentavos(p.precio) * cantidad;
         totalCentavos += subtotal;
@@ -260,6 +277,7 @@ export class CajaService {
           .set({ existencia: sql`${productos.existencia} - ${cantidad}` })
           .where(eq(productos.id, p.id))
           .returning({ existencia: productos.existencia });
+        await descontarVenta(tx, p.id, p.existencia, cantidad, venta.id);
         await tx.insert(movimientosInventario).values({
           farmaciaId,
           productoId: p.id,
@@ -381,7 +399,7 @@ export class CajaService {
     const ids = [...new Set(datos.items.map((i) => i.productoId).filter((x): x is string => !!x))];
     const actuales = ids.length
       ? await this.db
-          .select({ ...columnasCaja, activo: productos.activo })
+          .select({ ...columnasCaja(), activo: productos.activo })
           .from(productos)
           .where(and(eq(productos.farmaciaId, farmaciaId), inArray(productos.id, ids)))
       : [];
@@ -457,6 +475,7 @@ export class CajaService {
         .set({ estado: 'CANCELADA', canceladaEn: sql`now()`, canceladaPor: user.id, motivoCancelacion: dto.motivo })
         .where(eq(ventas.id, venta.id));
 
+      await regresarVenta(tx, venta.id);
       const items = await tx.select().from(detalleVenta).where(eq(detalleVenta.ventaId, venta.id));
       for (const item of items) {
         const [actualizado] = await tx

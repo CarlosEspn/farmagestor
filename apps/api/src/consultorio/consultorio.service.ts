@@ -33,20 +33,25 @@ import type {
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
-/** Lo que el doctor ve de un medicamento del inventario. */
-const camposMedicamento = {
+/** Piezas que sí se pueden vender: la existencia menos lo caducado (es función porque depende del día). */
+const vendibles = () =>
+  // "productos"."id" va escrito completo: dentro de la subconsulta, "id" solo sería el del lote.
+  sql<number>`(${productos.existencia} - (select coalesce(sum(l.existencia), 0) from lotes l where l.producto_id = "productos"."id" and l.existencia > 0 and l.caduca < ${hoy()}::date))::int`;
+
+/** Lo que el doctor ve de un medicamento del inventario. La existencia no cuenta lo caducado. */
+const camposMedicamento = () => ({
   id: productos.id,
   nombre: productos.nombre,
   sustanciaActiva: productos.sustanciaActiva,
   concentracion: productos.concentracion,
   presentacion: productos.presentacion,
   precio: productos.precio,
-  existencia: productos.existencia,
+  existencia: vendibles(),
   stockMinimo: productos.stockMinimo,
   categoria: productos.categoria,
   requiereReceta: productos.requiereReceta,
   esAntibiotico: productos.esAntibiotico,
-};
+});
 
 /** Para buscar sin importar acentos ni mayúsculas: "lopez" encuentra a "López". */
 const sinAcentos = (columna: AnyColumn) => sql`translate(lower(coalesce(${columna}, '')), 'áéíóúüñàèìòù', 'aeiouunaeiou')`;
@@ -256,7 +261,7 @@ export class ConsultorioService {
       const ids = [...new Set(versiones[0].items.map((i) => i.productoId).filter((x): x is string => !!x))];
       const actuales = ids.length
         ? await this.db
-            .select({ ...camposMedicamento, activo: productos.activo })
+            .select({ ...camposMedicamento(), activo: productos.activo })
             .from(productos)
             .where(and(eq(productos.farmaciaId, consulta.farmaciaId), inArray(productos.id, ids)))
         : [];
@@ -367,8 +372,8 @@ export class ConsultorioService {
   /** El doctor consulta lo que hay en la farmacia; no puede cambiar nada. Solo productos activos. */
   inventario(user: SessionUser, buscar?: string, ver?: string) {
     const condiciones: SQL[] = [eq(productos.farmaciaId, farmaciaDe(user)), eq(productos.activo, true)];
-    if (ver === 'hay') condiciones.push(sql`${productos.existencia} > 0`);
-    if (ver === 'agotados') condiciones.push(sql`${productos.existencia} <= 0`);
+    if (ver === 'hay') condiciones.push(sql`${vendibles()} > 0`);
+    if (ver === 'agotados') condiciones.push(sql`${vendibles()} <= 0`);
     const texto = buscar?.trim();
     if (texto) {
       const patron = patronSinAcentos(texto);
@@ -382,7 +387,7 @@ export class ConsultorioService {
       );
     }
     return this.db
-      .select({ ...camposMedicamento, codigoBarras: productos.codigoBarras })
+      .select({ ...camposMedicamento(), codigoBarras: productos.codigoBarras })
       .from(productos)
       .where(and(...condiciones))
       .orderBy(asc(productos.nombre), asc(productos.concentracion));
@@ -396,7 +401,7 @@ export class ConsultorioService {
     if (!texto) return [];
     const patron = patronSinAcentos(texto);
     return this.db
-      .select(camposMedicamento)
+      .select(camposMedicamento())
       .from(productos)
       .where(
         and(
@@ -410,7 +415,7 @@ export class ConsultorioService {
           ),
         ),
       )
-      .orderBy(sql`${productos.existencia} > 0 desc`, asc(productos.nombre))
+      .orderBy(sql`${vendibles()} > 0 desc`, asc(productos.nombre))
       .limit(15);
   }
 
@@ -431,7 +436,7 @@ export class ConsultorioService {
       eq(productos.farmaciaId, farmaciaId),
       eq(productos.activo, true),
       ne(productos.id, base.id),
-      sql`${productos.existencia} > 0`,
+      sql`${vendibles()} > 0`,
     ];
     const sustancia = base.sustanciaActiva?.trim().toLowerCase() ?? '';
     const concentracion = base.concentracion?.trim().toLowerCase() ?? '';
@@ -441,7 +446,7 @@ export class ConsultorioService {
     const similares = sustancia
       ? await this.db
           .select({
-            ...camposMedicamento,
+            ...camposMedicamento(),
             mismaConcentracion: sql<boolean>`lower(trim(coalesce(${productos.concentracion}, ''))) = ${concentracion}`,
           })
           .from(productos)
@@ -452,7 +457,7 @@ export class ConsultorioService {
 
     const alternativas = categoria
       ? await this.db
-          .select(camposMedicamento)
+          .select(camposMedicamento())
           .from(productos)
           .where(
             and(

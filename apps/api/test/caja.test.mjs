@@ -101,7 +101,12 @@ describe('inventario y caja', () => {
   });
 
   test('entradas y ajustes quedan en el historial', async () => {
-    const e = await gerente('POST', `/productos/${paracetamol.id}/entradas`, { cantidad: 5, motivo: 'Pedido' });
+    const e = await gerente('POST', `/productos/${paracetamol.id}/entradas`, {
+      cantidad: 5,
+      motivo: 'Pedido',
+      caducidad: '2030-06',
+      lote: 'P-1',
+    });
     assert.equal(e.body.existencia, 15);
     const a = await gerente('POST', `/productos/${paracetamol.id}/ajustes`, { existencia: 14, motivo: 'Conteo' });
     assert.equal(a.body.existencia, 14);

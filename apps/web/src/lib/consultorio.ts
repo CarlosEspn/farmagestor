@@ -1,3 +1,4 @@
+import type { ArticuloCaja } from "./caja";
 import type { Producto } from "./productos";
 
 export type Sexo = "FEMENINO" | "MASCULINO";
@@ -133,18 +134,7 @@ export interface RecetaCaja {
   items: {
     medicamento: string;
     cantidad: number;
-    producto: {
-      id: string;
-      nombre: string;
-      sustanciaActiva: string | null;
-      concentracion: string | null;
-      presentacion: string | null;
-      codigoBarras: string | null;
-      precio: string;
-      existencia: number;
-      requiereReceta: boolean;
-      esAntibiotico: boolean;
-    } | null;
+    producto: ArticuloCaja | null;
   }[];
 }
 

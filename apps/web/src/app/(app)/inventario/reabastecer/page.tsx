@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Entrada, Etiqueta, Panel } from "@/components/ui";
 import { descargarPedidoExcel } from "@/lib/excel-pedido";
-import { descripcion, estadoExistencia } from "@/lib/productos";
+import { descripcion, estadoExistencia, ubicacion } from "@/lib/productos";
 import { COBERTURAS, recomendar, type ProductoReabastecer, type Recomendacion } from "@/lib/recomendacion";
 import { fechaLarga, hoy } from "@/lib/suscripcion";
 import { useLista } from "@/lib/use-lista";
@@ -257,6 +257,7 @@ function Reabastecer() {
                       <td className="px-3 py-3 print:pl-0">
                         <span className={`font-semibold ${sel.marcado ? "text-tinta" : ""}`}>{descripcion(p)}</span>
                         {p.codigoBarras && <span className="block text-[13px] text-grafito">{p.codigoBarras}</span>}
+                        {ubicacion(p) && <span className="block text-[13px] text-tinta">{ubicacion(p)}</span>}
                         <span className="mt-1 block max-w-[46ch] text-[13px] leading-snug text-grafito">{r.nota}</span>
                       </td>
                       <td className="px-3 py-3 text-right">

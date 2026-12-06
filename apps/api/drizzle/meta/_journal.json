@@ -43,6 +43,13 @@
       "when": 1796420318211,
       "tag": "0005_consultas_y_recetas",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796426263944,
+      "tag": "0006_caducidades_y_ubicacion",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,8 @@ Punto de venta, inventario y consultas para farmacias. Una sola app web donde ca
 - Inicio de sesión con usuario y contraseña. Cada rol ve solo su menú y el servidor revisa los permisos.
 - Admin: farmacias, gerentes, suscripciones (incluida la ilimitada) y bloqueo automático al vencer.
 - Gerente: su equipo (cajeros y doctores), inventario, Por reabastecer con recomendación y Excel, ventas y cancelaciones.
+- Caducidades y lotes: cada entrada guarda su lote y caducidad, la caja vende primero lo que caduca antes y no vende lo caducado, y la pantalla Por caducar avisa con 1, 3 o 6 meses.
+- Ubicación de cada producto (estante, nivel y espacio; el nivel 1 es la repisa de arriba), visible en inventario, caja y recetas.
 - Caja (gerente y cajero): turno, cobro con lector de código de barras, ticket, ventas del día y corte.
 - Consultas (solo el doctor): pacientes con su expediente, nota de cada consulta con signos vitales, recetas con existencia al momento, similares y opciones más baratas, aviso de alergias, versiones al editar, receta impresa en media carta con código de barras y registro diario imprimible.
 - La caja surte la receta escaneando su código (o escribiendo el folio): pasa los medicamentos al carrito, llena los datos del médico para los antibióticos y avisa si ya se había surtido.

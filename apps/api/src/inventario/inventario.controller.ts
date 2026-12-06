@@ -3,11 +3,17 @@ import { CurrentUser, Roles, type SessionUser } from '../auth/session.js';
 import {
   actualizarProductoSchema,
   ajusteInventarioSchema,
+  anotarLoteSchema,
+  bajaLoteSchema,
+  corregirLoteSchema,
   crearProductoSchema,
   entradaSchema,
   FILTROS,
   type ActualizarProductoDto,
   type AjusteInventarioDto,
+  type AnotarLoteDto,
+  type BajaLoteDto,
+  type CorregirLoteDto,
   type CrearProductoDto,
   type EntradaDto,
   type Filtro,
@@ -29,6 +35,36 @@ export class InventarioController {
   @Get('reabastecer')
   reabastecer(@CurrentUser() user: SessionUser) {
     return this.inventario.reabastecer(user);
+  }
+
+  /** Lotes que ya caducaron o caducan dentro de 1, 3 o 6 meses. */
+  @Get('caducidades')
+  caducidades(@CurrentUser() user: SessionUser, @Query('meses') meses?: string) {
+    const m = [1, 3, 6, 12].includes(Number(meses)) ? Number(meses) : 3;
+    return this.inventario.caducidades(user, m);
+  }
+
+  @Get('caducidades/resumen')
+  resumenCaducidades(@CurrentUser() user: SessionUser) {
+    return this.inventario.resumenCaducidades(user);
+  }
+
+  @Patch('lotes/:loteId')
+  corregirLote(
+    @CurrentUser() user: SessionUser,
+    @Param('loteId', ParseUUIDPipe) loteId: string,
+    @Body({ schema: corregirLoteSchema }) dto: CorregirLoteDto,
+  ) {
+    return this.inventario.corregirLote(user, loteId, dto);
+  }
+
+  @Post('lotes/:loteId/baja')
+  bajaLote(
+    @CurrentUser() user: SessionUser,
+    @Param('loteId', ParseUUIDPipe) loteId: string,
+    @Body({ schema: bajaLoteSchema }) dto: BajaLoteDto,
+  ) {
+    return this.inventario.bajaLote(user, loteId, dto);
   }
 
   @Post()
@@ -61,6 +97,20 @@ export class InventarioController {
     @Body({ schema: ajusteInventarioSchema }) dto: AjusteInventarioDto,
   ) {
     return this.inventario.ajustar(user, id, dto);
+  }
+
+  @Get(':id/lotes')
+  lotes(@CurrentUser() user: SessionUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.inventario.lotesDeProducto(user, id);
+  }
+
+  @Post(':id/lotes')
+  anotarLote(
+    @CurrentUser() user: SessionUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: anotarLoteSchema }) dto: AnotarLoteDto,
+  ) {
+    return this.inventario.anotarLote(user, id, dto);
   }
 
   @Get(':id/movimientos')

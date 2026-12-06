@@ -1,16 +1,24 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
 import { farmaciaDe } from '../common/dinero.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
-import { detalleVenta, movimientosInventario, productos, usuarios, ventas } from '../db/schema.js';
+import { detalleVenta, lotes, movimientosInventario, productos, usuarios, ventas } from '../db/schema.js';
+import { hoy, sumarMeses } from '../suscripcion/fechas.js';
 import type {
   ActualizarProductoDto,
   AjusteInventarioDto,
+  AnotarLoteDto,
+  BajaLoteDto,
+  CorregirLoteDto,
   CrearProductoDto,
   EntradaDto,
   Filtro,
 } from './inventario.schemas.js';
+import { finDeMes, mesActual, recortarLotes, sinCaducidad, type Tx } from './lotes.js';
+
+/** "2027-03-31" → "03/2027", como viene impreso en la caja. */
+const mesImpreso = (fecha: string) => `${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`;
 
 const ERROR_CODIGO = 'Ese código de barras ya lo tiene otro producto de esta farmacia';
 
@@ -42,7 +50,13 @@ export class InventarioService {
         ? [asc(sql`${productos.existencia} - ${productos.stockMinimo}`), asc(productos.nombre)]
         : [asc(productos.nombre)];
     return this.db
-      .select()
+      .select({
+        ...getTableColumns(productos),
+        // Lo que caduca primero de lo que queda, y cuántas piezas ya caducaron.
+        // "productos"."id" va escrito completo: dentro de la subconsulta, "id" solo sería el del lote.
+        proximaCaducidad: sql<string | null>`(select min(l.caduca)::text from lotes l where l.producto_id = "productos"."id" and l.existencia > 0)`,
+        caducadas: sql<number>`(select coalesce(sum(l.existencia), 0)::int from lotes l where l.producto_id = "productos"."id" and l.existencia > 0 and l.caduca < ${hoy()}::date)`,
+      })
       .from(productos)
       .where(and(...condiciones))
       .orderBy(...orden);
@@ -88,10 +102,21 @@ export class InventarioService {
     const farmaciaId = farmaciaDe(user);
     try {
       return await this.db.transaction(async (tx) => {
+        const { caducidad, lote, ...datos } = dto;
         const [producto] = await tx
           .insert(productos)
-          .values({ ...dto, farmaciaId, precio: dto.precio.toFixed(2) })
+          .values({ ...datos, farmaciaId, precio: dto.precio.toFixed(2) })
           .returning();
+        if (producto.existencia > 0 && caducidad) {
+          await tx.insert(lotes).values({
+            farmaciaId,
+            productoId: producto.id,
+            numero: lote,
+            caduca: finDeMes(caducidad),
+            existencia: producto.existencia,
+            recibido: producto.existencia,
+          });
+        }
         if (producto.existencia > 0) {
           await tx.insert(movimientosInventario).values({
             farmaciaId,
@@ -127,26 +152,76 @@ export class InventarioService {
     }
   }
 
-  /** Llegó mercancía: suma a la existencia. */
+  /** Llegó mercancía: suma a la existencia, guarda su lote y caducidad, y dónde se acomodó. */
   entrada(user: SessionUser, id: string, dto: EntradaDto) {
+    if (!dto.sinCaducidad && dto.caducidad) {
+      if (dto.caducidad < mesActual()) throw new BadRequestException('Esa caducidad ya pasó; revisa el mes y el año');
+      if (dto.caducidad > sumarMeses(hoy(), 12 * 15).slice(0, 7)) {
+        throw new BadRequestException('Revisa el año de caducidad: es demasiado lejano');
+      }
+    }
     return this.db.transaction(async (tx) => {
+      const ubicacion = {
+        ...(dto.estante !== undefined ? { estante: dto.estante } : {}),
+        ...(dto.nivel !== undefined ? { nivel: dto.nivel } : {}),
+        ...(dto.espacio !== undefined ? { espacio: dto.espacio } : {}),
+      };
       const [producto] = await tx
         .update(productos)
-        .set({ existencia: sql`${productos.existencia} + ${dto.cantidad}` })
+        .set({ existencia: sql`${productos.existencia} + ${dto.cantidad}`, ...ubicacion })
         .where(this.deSuFarmacia(user, id))
         .returning();
       if (!producto) throw new NotFoundException('No existe ese producto en tu farmacia');
+
+      let nota = dto.motivo;
+      if (!dto.sinCaducidad && dto.caducidad) {
+        await this.sumarALote(tx, producto, dto.lote, finDeMes(dto.caducidad), dto.cantidad);
+        const detalle = [dto.lote && `lote ${dto.lote}`, `caduca ${mesImpreso(finDeMes(dto.caducidad))}`].filter(Boolean).join(', ');
+        nota = [dto.motivo, detalle].filter(Boolean).join('. ');
+      }
       await tx.insert(movimientosInventario).values({
         farmaciaId: producto.farmaciaId,
         productoId: producto.id,
         tipo: 'ENTRADA',
         cantidad: dto.cantidad,
         existenciaDespues: producto.existencia,
-        motivo: dto.motivo,
+        motivo: nota,
         usuarioId: user.id,
       });
       return producto;
     });
+  }
+
+  /** Si ya hay un lote con el mismo número y caducidad se suma ahí; si no, se crea. */
+  private async sumarALote(
+    tx: Tx,
+    producto: { id: string; farmaciaId: string },
+    numero: string | null,
+    caduca: string,
+    cantidad: number,
+  ) {
+    const [mismo] = await tx
+      .select()
+      .from(lotes)
+      .where(
+        and(
+          eq(lotes.productoId, producto.id),
+          eq(lotes.caduca, caduca),
+          numero ? eq(lotes.numero, numero) : isNull(lotes.numero),
+        ),
+      )
+      .limit(1)
+      .for('update');
+    if (mismo) {
+      await tx
+        .update(lotes)
+        .set({ existencia: mismo.existencia + cantidad, recibido: mismo.recibido + cantidad })
+        .where(eq(lotes.id, mismo.id));
+    } else {
+      await tx
+        .insert(lotes)
+        .values({ farmaciaId: producto.farmaciaId, productoId: producto.id, numero, caduca, existencia: cantidad, recibido: cantidad });
+    }
   }
 
   /** El conteo físico no cuadra: se pone la existencia real y se guarda la diferencia. */
@@ -175,6 +250,8 @@ export class InventarioService {
         motivo: dto.motivo,
         usuarioId: user.id,
       });
+      // Si faltaron piezas, los lotes no pueden quedar con más de lo que hay.
+      if (diferencia < 0) await recortarLotes(tx, producto.id);
       return producto;
     });
   }
@@ -201,6 +278,141 @@ export class InventarioService {
       .where(eq(movimientosInventario.productoId, id))
       .orderBy(desc(movimientosInventario.creadoEn))
       .limit(50);
+  }
+
+  // ---------- Lotes y caducidades ----------
+
+  /** Los lotes que quedan de un producto y cuántas piezas no tienen caducidad anotada. */
+  async lotesDeProducto(user: SessionUser, id: string) {
+    const [producto] = await this.db.select().from(productos).where(this.deSuFarmacia(user, id));
+    if (!producto) throw new NotFoundException('No existe ese producto en tu farmacia');
+    const lista = await this.db
+      .select({ id: lotes.id, numero: lotes.numero, caduca: lotes.caduca, existencia: lotes.existencia, recibido: lotes.recibido })
+      .from(lotes)
+      .where(and(eq(lotes.productoId, id), gt(lotes.existencia, 0)))
+      .orderBy(asc(lotes.caduca), asc(lotes.creadoEn));
+    return { existencia: producto.existencia, sinCaducidad: await sinCaducidad(this.db, id, producto.existencia), lotes: lista };
+  }
+
+  /** Anota la caducidad de piezas que ya estaban (no cambia la existencia). */
+  anotarLote(user: SessionUser, id: string, dto: AnotarLoteDto) {
+    return this.db.transaction(async (tx) => {
+      const [producto] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
+      if (!producto) throw new NotFoundException('No existe ese producto en tu farmacia');
+      const libres = await sinCaducidad(tx, id, producto.existencia);
+      if (dto.cantidad > libres) {
+        throw new BadRequestException(
+          libres === 0
+            ? 'Todas las piezas de este producto ya tienen caducidad anotada'
+            : `Solo hay ${libres} ${libres === 1 ? 'pieza' : 'piezas'} sin caducidad anotada`,
+        );
+      }
+      await this.sumarALote(tx, producto, dto.lote, finDeMes(dto.caducidad), dto.cantidad);
+      return { ok: true };
+    });
+  }
+
+  private async loteDeSuFarmacia(tx: Tx, user: SessionUser, loteId: string) {
+    const [lote] = await tx
+      .select()
+      .from(lotes)
+      .where(and(eq(lotes.id, loteId), eq(lotes.farmaciaId, farmaciaDe(user))))
+      .for('update');
+    if (!lote) throw new NotFoundException('No existe ese lote en tu farmacia');
+    return lote;
+  }
+
+  /** Corrige un lote mal capturado: número, caducidad o cuántas piezas son de ese lote. */
+  corregirLote(user: SessionUser, loteId: string, dto: CorregirLoteDto) {
+    return this.db.transaction(async (tx) => {
+      const lote = await this.loteDeSuFarmacia(tx, user, loteId);
+      if (dto.existencia !== undefined && dto.existencia > lote.existencia) {
+        const [producto] = await tx.select().from(productos).where(eq(productos.id, lote.productoId)).for('update');
+        const libres = await sinCaducidad(tx, lote.productoId, producto.existencia);
+        if (dto.existencia > lote.existencia + libres) {
+          throw new BadRequestException(
+            `Ese lote puede tener a lo mucho ${lote.existencia + libres}: las demás piezas ya están en otros lotes`,
+          );
+        }
+      }
+      await tx
+        .update(lotes)
+        .set({
+          ...(dto.caducidad !== undefined ? { caduca: finDeMes(dto.caducidad) } : {}),
+          ...(dto.lote !== undefined ? { numero: dto.lote } : {}),
+          ...(dto.existencia !== undefined ? { existencia: dto.existencia } : {}),
+        })
+        .where(eq(lotes.id, lote.id));
+      return { ok: true };
+    });
+  }
+
+  /** Saca piezas de un lote del inventario (caducaron o se dañaron). Queda en el historial como merma. */
+  bajaLote(user: SessionUser, loteId: string, dto: BajaLoteDto) {
+    return this.db.transaction(async (tx) => {
+      const lote = await this.loteDeSuFarmacia(tx, user, loteId);
+      if (dto.cantidad > lote.existencia) {
+        throw new BadRequestException(`En ese lote solo quedan ${lote.existencia}`);
+      }
+      await tx.update(lotes).set({ existencia: lote.existencia - dto.cantidad }).where(eq(lotes.id, lote.id));
+      const [producto] = await tx
+        .update(productos)
+        .set({ existencia: sql`${productos.existencia} - ${dto.cantidad}` })
+        .where(eq(productos.id, lote.productoId))
+        .returning();
+      const detalle = [lote.numero && `lote ${lote.numero}`, `caduca ${mesImpreso(lote.caduca)}`].filter(Boolean).join(', ');
+      await tx.insert(movimientosInventario).values({
+        farmaciaId: producto.farmaciaId,
+        productoId: producto.id,
+        tipo: 'MERMA',
+        cantidad: -dto.cantidad,
+        existenciaDespues: producto.existencia,
+        motivo: `${dto.motivo} (${detalle})`,
+        usuarioId: user.id,
+      });
+      return producto;
+    });
+  }
+
+  /** Lotes con piezas que ya caducaron o que caducan dentro de `meses` meses. */
+  caducidades(user: SessionUser, meses: number) {
+    // Hasta el fin de ese mes: "3 meses" incluye todo lo que caduca en el tercer mes.
+    const limite = finDeMes(sumarMeses(hoy(), meses).slice(0, 7));
+    return this.db
+      .select({
+        id: lotes.id,
+        numero: lotes.numero,
+        caduca: lotes.caduca,
+        existencia: lotes.existencia,
+        caducado: sql<boolean>`${lotes.caduca} < ${hoy()}::date`,
+        producto: {
+          id: productos.id,
+          nombre: productos.nombre,
+          concentracion: productos.concentracion,
+          presentacion: productos.presentacion,
+          estante: productos.estante,
+          nivel: productos.nivel,
+          espacio: productos.espacio,
+          activo: productos.activo,
+        },
+      })
+      .from(lotes)
+      .innerJoin(productos, eq(productos.id, lotes.productoId))
+      .where(and(eq(lotes.farmaciaId, farmaciaDe(user)), gt(lotes.existencia, 0), lte(lotes.caduca, limite)))
+      .orderBy(asc(lotes.caduca), asc(productos.nombre));
+  }
+
+  /** Para el aviso del Inicio: cuántos lotes ya caducaron y cuántos caducan en los próximos 3 meses. */
+  async resumenCaducidades(user: SessionUser) {
+    const [r] = await this.db
+      .select({
+        caducados: sql<number>`count(*) filter (where ${lotes.caduca} < ${hoy()}::date)::int`,
+        piezasCaducadas: sql<number>`coalesce(sum(${lotes.existencia}) filter (where ${lotes.caduca} < ${hoy()}::date), 0)::int`,
+        porCaducar: sql<number>`count(*) filter (where ${lotes.caduca} >= ${hoy()}::date and ${lotes.caduca} <= ${finDeMes(sumarMeses(hoy(), 3).slice(0, 7))}::date)::int`,
+      })
+      .from(lotes)
+      .where(and(eq(lotes.farmaciaId, farmaciaDe(user)), gt(lotes.existencia, 0)));
+    return r;
   }
 
   private deSuFarmacia(user: SessionUser, id: string) {

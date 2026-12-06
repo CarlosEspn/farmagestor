@@ -12,7 +12,15 @@ export interface ArticuloCaja {
   existencia: number;
   requiereReceta: boolean;
   esAntibiotico: boolean;
+  estante: string | null;
+  nivel: number | null;
+  espacio: number | null;
+  /** Piezas caducadas: no se venden. */
+  caducadas: number;
 }
+
+/** Piezas que sí se pueden vender (sin las caducadas). */
+export const vendibles = (p: Pick<ArticuloCaja, "existencia" | "caducadas">) => p.existencia - (p.caducadas ?? 0);
 
 export interface Turno {
   id: string;

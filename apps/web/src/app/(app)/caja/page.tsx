@@ -5,10 +5,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Entrada, Panel } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import { imprimirTicket, type ArticuloCaja, type Ticket, type Turno } from "@/lib/caja";
+import { imprimirTicket, vendibles, type ArticuloCaja, type Ticket, type Turno } from "@/lib/caja";
 import { folioDeCodigo, type RecetaCaja } from "@/lib/consultorio";
 import { aCentavos, FORMAS_PAGO, fechaHora, hora, pesos, type FormaPago } from "@/lib/dinero";
-import { descripcion } from "@/lib/productos";
+import { descripcion, ubicacion } from "@/lib/productos";
 import { fechaLarga, hoy } from "@/lib/suscripcion";
 import { textoError } from "@/lib/use-mensaje";
 
@@ -159,7 +159,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           if (!vigente) return;
           setResultados(r);
           // Se marca el primero que sí hay, para que Enter no elija uno agotado.
-          setResaltado(Math.max(0, r.findIndex((p) => p.existencia > 0)));
+          setResaltado(Math.max(0, r.findIndex((p) => vendibles(p) > 0)));
         })
         .catch(() => {});
     }, 200);
@@ -189,10 +189,13 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   function agregar(p: ArticuloCaja) {
     setError("");
     const ya = carritoRef.current.find((r) => r.producto.id === p.id);
+    const hay = vendibles(p);
     if (p.existencia <= 0) {
       setAvisoBusqueda(`${descripcion(p)} está agotado.`);
-    } else if (ya && ya.cantidad >= p.existencia) {
-      setAvisoBusqueda(`Solo hay ${p.existencia} de ${descripcion(p)}.`);
+    } else if (hay <= 0) {
+      setAvisoBusqueda(`Todo lo que queda de ${descripcion(p)} está caducado; no se puede vender.`);
+    } else if (ya && ya.cantidad >= hay) {
+      setAvisoBusqueda(`Solo hay ${hay} de ${descripcion(p)}${p.caducadas > 0 ? " sin caducar" : ""}.`);
     } else {
       setAvisoBusqueda("");
       // Se guarda la existencia más reciente que dio la búsqueda.
@@ -239,7 +242,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
       const codigo = q.replace(/\s+/g, "");
       const exacto = lista.find((p) => p.codigoBarras === codigo);
       const marcado = lista.find((p) => p.id === idMarcado);
-      agregar(exacto ?? marcado ?? lista.find((p) => p.existencia > 0) ?? lista[0]);
+      agregar(exacto ?? marcado ?? lista.find((p) => vendibles(p) > 0) ?? lista[0]);
     } catch (err) {
       setAvisoBusqueda(textoError(err, "No se pudo buscar"));
     }
@@ -263,12 +266,13 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
         faltan.push(`${item.medicamento}: no está en el inventario`);
         continue;
       }
-      if (p.existencia <= 0) {
-        faltan.push(`${item.medicamento}: agotado`);
+      const hay = vendibles(p);
+      if (hay <= 0) {
+        faltan.push(`${item.medicamento}: ${p.existencia > 0 ? "lo que queda está caducado" : "agotado"}`);
         continue;
       }
-      const cantidad = Math.min(item.cantidad, p.existencia);
-      if (cantidad < item.cantidad) faltan.push(`${item.medicamento}: solo había ${p.existencia} de ${item.cantidad}`);
+      const cantidad = Math.min(item.cantidad, hay);
+      if (cantidad < item.cantidad) faltan.push(`${item.medicamento}: solo había ${hay} de ${item.cantidad}`);
       cambiarCarrito((actual) =>
         actual.some((x) => x.producto.id === p.id)
           ? actual.map((x) => (x.producto.id === p.id ? { producto: p, cantidad: Math.max(x.cantidad, cantidad) } : x))
@@ -292,7 +296,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   function cambiarCantidad(id: string, cantidad: number) {
     cambiarCarrito((actual) =>
       actual.map((r) =>
-        r.producto.id === id ? { ...r, cantidad: Math.max(1, Math.min(r.producto.existencia, cantidad || 1)) } : r,
+        r.producto.id === id ? { ...r, cantidad: Math.max(1, Math.min(vendibles(r.producto), cantidad || 1)) } : r,
       ),
     );
   }
@@ -445,7 +449,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
             <Panel>
               <ul id="resultados" role="listbox" className="divide-y divide-linea">
                 {resultados.slice(0, 8).map((p, i) => {
-                  const agotado = p.existencia <= 0;
+                  const agotado = vendibles(p) <= 0;
+                  const donde = ubicacion(p);
                   return (
                     <li
                       key={p.id}
@@ -468,12 +473,20 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         <span className="block truncate text-[13px] text-grafito">
                           {[p.sustanciaActiva, p.codigoBarras].filter(Boolean).join(", ")}
                         </span>
+                        {donde && <span className="block truncate text-[13px] font-semibold text-tinta-2">{donde}</span>}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-semibold">{pesos(p.precio)}</span>
                         <span className={`block text-[13px] ${agotado ? "text-agotado" : "text-grafito"}`}>
-                          {agotado ? "Agotado" : `Quedan ${p.existencia}`}
+                          {p.existencia <= 0
+                            ? "Agotado"
+                            : agotado
+                              ? "Caducado"
+                              : `Quedan ${vendibles(p)}`}
                         </span>
+                        {p.caducadas > 0 && !agotado && (
+                          <span className="block text-[12px] font-semibold text-agotado">{p.caducadas} caducadas</span>
+                        )}
                       </span>
                     </li>
                   );
@@ -497,6 +510,12 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         {pesos(p.precio)} c/u
                         {p.esAntibiotico ? ", antibiótico" : p.requiereReceta ? ", con receta" : ""}
                       </p>
+                      {ubicacion(p) && <p className="text-[13px] font-semibold text-tinta-2">{ubicacion(p)}</p>}
+                      {p.caducadas > 0 && (
+                        <p className="text-[13px] font-semibold text-agotado">
+                          Ojo: hay {p.caducadas} {p.caducadas === 1 ? "caducada; no la entregues" : "caducadas; no las entregues"}.
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <BotonCantidad etiqueta="Una menos" onClick={() => cambiarCantidad(p.id, cantidad - 1)} disabled={cantidad <= 1}>
@@ -505,7 +524,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                       <input
                         type="number"
                         min={1}
-                        max={p.existencia}
+                        max={vendibles(p)}
                         value={cantidad}
                         onChange={(e) => cambiarCantidad(p.id, Number(e.target.value))}
                         aria-label={`Cantidad de ${p.nombre}`}
@@ -514,7 +533,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                       <BotonCantidad
                         etiqueta="Una más"
                         onClick={() => cambiarCantidad(p.id, cantidad + 1)}
-                        disabled={cantidad >= p.existencia}
+                        disabled={cantidad >= vendibles(p)}
                       >
                         +
                       </BotonCantidad>
@@ -704,6 +723,7 @@ function RecetaEnVenta({ receta: r, noAgregados, onQuitar }: { receta: RecetaCaj
           con el cliente antes de cobrarla otra vez.
         </Aviso>
       )}
+      <ParaSurtir receta={r} />
       {noAgregados.length > 0 && (
         <div className="text-[14px] text-[#6b4409]">
           <p className="font-semibold">No se agregó todo:</p>
@@ -714,6 +734,35 @@ function RecetaEnVenta({ receta: r, noAgregados, onQuitar }: { receta: RecetaCaj
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Lo que hay que ir a traer, en orden de estante para juntarlo en una sola vuelta. */
+function ParaSurtir({ receta }: { receta: RecetaCaja }) {
+  const lista = receta.items
+    .filter((i) => i.producto && vendibles(i.producto) > 0)
+    .map((i) => ({ nombre: descripcion(i.producto!), donde: ubicacion(i.producto!), u: i.producto! }))
+    .sort((a, b) => {
+      if (!a.donde !== !b.donde) return a.donde ? -1 : 1;
+      return (
+        (a.u.estante ?? "").localeCompare(b.u.estante ?? "", "es", { numeric: true }) ||
+        (a.u.nivel ?? 0) - (b.u.nivel ?? 0) ||
+        (a.u.espacio ?? 0) - (b.u.espacio ?? 0)
+      );
+    });
+  if (lista.length === 0) return null;
+  return (
+    <div className="rounded-md bg-white px-3 py-2">
+      <p className="mb-1 text-[13px] font-semibold text-grafito">Para surtir</p>
+      <ul className="divide-y divide-linea text-[14px]">
+        {lista.map((x) => (
+          <li key={x.u.id} className="flex flex-wrap justify-between gap-x-4 py-1">
+            <span className="text-tinta">{x.nombre}</span>
+            <span className={x.donde ? "font-semibold text-tinta-2" : "text-grafito"}>{x.donde || "Sin ubicación"}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

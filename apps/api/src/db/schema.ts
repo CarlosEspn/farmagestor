@@ -125,6 +125,10 @@ export const productos = pgTable(
     requiereReceta: boolean('requiere_receta').notNull().default(false),
     esAntibiotico: boolean('es_antibiotico').notNull().default(false),
     activo: boolean('activo').notNull().default(true),
+    // Dónde está en la farmacia (opcional): estante (número o nombre corto), nivel (1 = repisa de arriba) y espacio.
+    estante: text('estante'),
+    nivel: integer('nivel'),
+    espacio: integer('espacio'),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
     actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
       .notNull()
@@ -142,7 +146,8 @@ export const productos = pgTable(
 );
 
 /** ALTA: existencia inicial. ENTRADA: llegó mercancía. AJUSTE: conteo. VENTA / CANCELACION: caja. */
-export const tipoMovimientoEnum = pgEnum('tipo_movimiento', ['ALTA', 'ENTRADA', 'AJUSTE', 'VENTA', 'CANCELACION']);
+// MERMA: piezas que se sacan del inventario porque caducaron o se dañaron.
+export const tipoMovimientoEnum = pgEnum('tipo_movimiento', ['ALTA', 'ENTRADA', 'AJUSTE', 'VENTA', 'CANCELACION', 'MERMA']);
 
 export const movimientosInventario = pgTable(
   'movimientos_inventario',
@@ -385,4 +390,49 @@ export const recetaVersiones = pgTable(
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('receta_version_unica').on(t.recetaId, t.version)],
+);
+
+// ---------- Lotes y caducidades ----------
+
+/**
+ * Piezas de un producto que caducan en la misma fecha (normalmente, las que llegaron juntas).
+ * La suma de los lotes nunca pasa de la existencia del producto; lo que falta son piezas sin caducidad anotada.
+ */
+export const lotes = pgTable(
+  'lotes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    productoId: uuid('producto_id')
+      .notNull()
+      .references(() => productos.id),
+    numero: text('numero'), // el lote impreso en la caja (opcional)
+    caduca: date('caduca', { mode: 'string' }).notNull(), // último día del mes impreso
+    existencia: integer('existencia').notNull(),
+    recibido: integer('recibido').notNull(),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('lotes_farmacia_caduca_idx').on(t.farmaciaId, t.caduca),
+    index('lotes_producto_idx').on(t.productoId),
+    check('lotes_existencia_no_negativa', sql`${t.existencia} >= 0`),
+  ],
+);
+
+/** De qué lotes salió cada venta, para regresarlas al mismo lote si se cancela. */
+export const consumosLote = pgTable(
+  'consumos_lote',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ventaId: uuid('venta_id')
+      .notNull()
+      .references(() => ventas.id),
+    loteId: uuid('lote_id')
+      .notNull()
+      .references(() => lotes.id),
+    cantidad: integer('cantidad').notNull(),
+  },
+  (t) => [index('consumos_lote_venta_idx').on(t.ventaId)],
 );
