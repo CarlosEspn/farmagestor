@@ -60,6 +60,7 @@ export const SECCIONES: Seccion[] = [
     hijos: [
       { href: "/inventario/reabastecer", nombre: "Por reabastecer", contador: "reabastecer" },
       { href: "/inventario/caducidades", nombre: "Por caducar", contador: "caducidades" },
+      { href: "/inventario/antibioticos", nombre: "Libro de antibióticos" },
     ],
   },
   {

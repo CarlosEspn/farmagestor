@@ -48,6 +48,8 @@ export const farmacias = pgTable('farmacias', {
   ultimoFolio: integer('ultimo_folio').notNull().default(0),
   // Último folio de receta usado, también por farmacia.
   ultimoFolioReceta: integer('ultimo_folio_receta').notNull().default(0),
+  // Último número del libro de antibióticos (se anota en la receta que se queda).
+  ultimoRegistroAntibiotico: integer('ultimo_registro_antibiotico').notNull().default(0),
   creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -265,12 +267,21 @@ export const registroAntibioticos = pgTable(
       .notNull()
       .references(() => productos.id),
     cantidad: integer('cantidad').notNull(),
+    // Número consecutivo del libro; el mismo para todos los antibióticos de una receta. Se anota en la receta.
+    numero: integer('numero').notNull(),
     medicoNombre: text('medico_nombre').notNull(),
     medicoCedula: text('medico_cedula').notNull(),
+    // Solo hace falta si la receta no se queda en la farmacia (se sella y se regresa).
+    medicoDomicilio: text('medico_domicilio'),
     fechaReceta: date('fecha_receta', { mode: 'string' }).notNull(),
+    // true: la farmacia se quedó con la receta (se surtió todo). false: se selló y se le regresó al cliente.
+    recetaRetenida: boolean('receta_retenida').notNull().default(true),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('antibioticos_farmacia_idx').on(t.farmaciaId, t.creadoEn)],
+  (t) => [
+    index('antibioticos_farmacia_idx').on(t.farmaciaId, t.creadoEn),
+    index('antibioticos_numero_idx').on(t.farmaciaId, t.numero),
+  ],
 );
 
 export type Farmacia = typeof farmacias.$inferSelect;

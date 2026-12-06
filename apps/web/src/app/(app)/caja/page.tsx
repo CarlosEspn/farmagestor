@@ -121,7 +121,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const carritoRef = useRef<Renglon[]>([]);
   const [formaPago, setFormaPago] = useState<FormaPago>("EFECTIVO");
   const [recibido, setRecibido] = useState("");
-  const [receta, setReceta] = useState({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+  const [receta, setReceta] = useState(recetaVacia);
   // Receta del consultorio que se está surtiendo (se carga escaneando su código o con su folio).
   const [recetaCargada, setRecetaCargada] = useState<RecetaCaja | null>(null);
   const [noAgregados, setNoAgregados] = useState<string[]>([]);
@@ -140,7 +140,11 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const antibioticos = carrito.filter((r) => r.producto.esAntibiotico);
   const conReceta = carrito.filter((r) => r.producto.requiereReceta && !r.producto.esAntibiotico);
   const recetaCompleta =
-    receta.medicoNombre.trim().length >= 3 && receta.medicoCedula.trim().length >= 4 && receta.fechaReceta !== "";
+    receta.medicoNombre.trim().length >= 3 &&
+    receta.medicoCedula.trim().length >= 4 &&
+    receta.fechaReceta !== "" &&
+    // Si la receta se regresa, hace falta el domicilio del médico (el del consultorio lo pone la app).
+    (receta.retenida || !!recetaCargada || receta.medicoDomicilio.trim().length >= 5);
   const puedeCobrar =
     carrito.length > 0 &&
     !enviando &&
@@ -285,7 +289,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     }
     setRecetaCargada(r);
     setNoAgregados(faltan);
-    setReceta({ medicoNombre: r.medicoNombre, medicoCedula: r.medicoCedula ?? "", fechaReceta: r.fecha });
+    setReceta({ ...recetaVacia(), medicoNombre: r.medicoNombre, medicoCedula: r.medicoCedula ?? "", fechaReceta: r.fecha });
     setPidiendoFolio(false);
     enfocarBuscador();
   }
@@ -293,7 +297,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   function quitarReceta() {
     setRecetaCargada(null);
     setNoAgregados([]);
-    setReceta({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+    setReceta(recetaVacia());
     enfocarBuscador();
   }
 
@@ -381,7 +385,10 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           items: carrito.map((r) => ({ productoId: r.producto.id, cantidad: r.cantidad })),
           formaPago,
           efectivoRecibido: formaPago === "EFECTIVO" ? recibidoC / 100 : null,
-          receta: antibioticos.length > 0 ? receta : null,
+          receta:
+            antibioticos.length > 0
+              ? { ...receta, medicoDomicilio: receta.retenida ? null : receta.medicoDomicilio.trim() || null }
+              : null,
           recetaId: recetaCargada?.id ?? null,
         },
       });
@@ -401,7 +408,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     cambiarTexto(inicial);
     setRecibido("");
     setFormaPago("EFECTIVO");
-    setReceta({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy() });
+    setReceta(recetaVacia());
     setRecetaCargada(null);
     setNoAgregados([]);
     setPidiendoFolio(false);
@@ -729,6 +736,42 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                   onChange={(e) => setReceta((r) => ({ ...r, fechaReceta: e.target.value }))}
                 />
               </Campo>
+              <div role="radiogroup" aria-label="Qué se hace con la receta" className="flex flex-col gap-1.5">
+                <span className="text-[14px] font-semibold text-tinta">¿Qué pasa con la receta?</span>
+                {(
+                  [
+                    [true, "Me la quedo", "Se surtió todo lo recetado"],
+                    [false, "La sello y la regreso", "Le falta surtir: anota la cantidad y la fecha en la receta"],
+                  ] as const
+                ).map(([valor, titulo, detalle]) => (
+                  <label
+                    key={titulo}
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2 ${
+                      receta.retenida === valor ? "border-acento bg-tinta-suave/60" : "border-linea bg-superficie"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="receta-retenida"
+                      checked={receta.retenida === valor}
+                      onChange={() => setReceta((r) => ({ ...r, retenida: valor }))}
+                      className="mt-1 accent-acento"
+                    />
+                    <span>
+                      <span className="block text-[14px] font-semibold text-tinta">{titulo}</span>
+                      <span className="block text-[13px] text-grafito">{detalle}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!receta.retenida && !recetaCargada && (
+                <Campo etiqueta="Domicilio del médico" ayuda="Viene impreso en la receta. Se pide cuando la receta no se queda.">
+                  <Entrada
+                    value={receta.medicoDomicilio}
+                    onChange={(e) => setReceta((r) => ({ ...r, medicoDomicilio: e.target.value }))}
+                  />
+                </Campo>
+              )}
             </fieldset>
           )}
 
@@ -874,6 +917,9 @@ function BotonCantidad({
   );
 }
 
+/** Datos de la receta para el libro de antibióticos. */
+const recetaVacia = () => ({ medicoNombre: "", medicoCedula: "", fechaReceta: hoy(), retenida: true, medicoDomicilio: "" });
+
 const ICONO_PAGO: Record<FormaPago, NombreIcono> = {
   EFECTIVO: "efectivo",
   TARJETA: "tarjeta",
@@ -918,6 +964,16 @@ function VentaCobrada({ venta, onNueva }: { venta: Ticket; onNueva: (inicial?: s
           <p className="text-[15px] font-semibold text-existe">Cambio a entregar</p>
           <p className="font-titulo text-[42px] leading-tight font-bold text-existe">{pesos(venta.cambio)}</p>
           <p className="text-[14px] text-grafito">Pagó con {pesos(venta.efectivoRecibido!)}</p>
+        </div>
+      )}
+      {venta.antibioticos && (
+        <div className="mt-6 rounded-2xl border border-minimo/40 bg-minimo/10 px-5 py-4 text-left">
+          <p className="text-[15px] font-bold text-alerta">Receta del antibiótico: registro {venta.antibioticos.numero}</p>
+          <p className="mt-1 text-[14px] text-texto">
+            {venta.antibioticos.retenida
+              ? `Escribe el número ${venta.antibioticos.numero} en la receta y guárdala (se conservan un año).`
+              : `Sella la receta, anota la cantidad que se surtió y la fecha, y regrésasela al cliente.`}
+          </p>
         </div>
       )}
       <div className="mt-8 flex flex-col gap-2">

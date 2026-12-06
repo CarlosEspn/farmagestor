@@ -213,7 +213,7 @@ export interface Filtros {
   extra: string;
 }
 
-export function useFiltros(claveExtra: "estado" | "grupo" | null = null) {
+export function useFiltros(claveExtra: "estado" | "grupo" | "tipo" | null = null) {
   const [filtros, setFiltros] = useState<Filtros | null>(null);
 
   // Se leen de la dirección al entrar (?desde=…&usuario=…).
@@ -245,7 +245,7 @@ export function useFiltros(claveExtra: "estado" | "grupo" | null = null) {
   return { filtros, cambiar, consulta: filtros ? consultaDe(filtros, claveExtra) : null };
 }
 
-function consultaDe(f: Filtros, claveExtra: "estado" | "grupo" | null) {
+function consultaDe(f: Filtros, claveExtra: "estado" | "grupo" | "tipo" | null) {
   const q = new URLSearchParams({ desde: f.desde, hasta: f.hasta });
   if (f.usuario) q.set("usuario", f.usuario);
   if (claveExtra && f.extra) q.set(claveExtra, f.extra);

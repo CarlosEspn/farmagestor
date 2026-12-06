@@ -3,8 +3,9 @@ import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, l
 import type { SessionUser } from '../auth/session.js';
 import { anotar, nombreProducto, pesos } from '../bitacora/bitacora.js';
 import { farmaciaDe } from '../common/dinero.js';
+import { enRango, rango } from '../common/rango.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
-import { detalleVenta, lotes, movimientosInventario, productos, usuarios, ventas } from '../db/schema.js';
+import { detalleVenta, lotes, movimientosInventario, productos, registroAntibioticos, usuarios, ventas } from '../db/schema.js';
 import { hoy, sumarMeses } from '../suscripcion/fechas.js';
 import type {
   ActualizarProductoDto,
@@ -502,6 +503,85 @@ export class InventarioService {
       .from(lotes)
       .where(and(eq(lotes.farmaciaId, farmaciaDe(user)), gt(lotes.existencia, 0)));
     return r;
+  }
+
+  /**
+   * Libro de control de antibióticos: lo que entró, se vendió (con los datos de la receta), regresó por
+   * cancelación, se ajustó o se dio de baja, con la existencia que quedó después de cada movimiento.
+   */
+  async libroAntibioticos(user: SessionUser, f: { desde?: string; hasta?: string; productoId?: string; tipo?: string }) {
+    const farmaciaId = farmaciaDe(user);
+    const r = rango(f.desde, f.hasta);
+    const antibioticos = await this.db
+      .select({
+        id: productos.id,
+        nombre: productos.nombre,
+        sustanciaActiva: productos.sustanciaActiva,
+        concentracion: productos.concentracion,
+        presentacion: productos.presentacion,
+        existencia: productos.existencia,
+        activo: productos.activo,
+      })
+      .from(productos)
+      .where(and(eq(productos.farmaciaId, farmaciaId), eq(productos.esAntibiotico, true)))
+      .orderBy(asc(productos.nombre));
+
+    const condiciones: SQL[] = [
+      eq(movimientosInventario.farmaciaId, farmaciaId),
+      eq(productos.esAntibiotico, true),
+      enRango(movimientosInventario.creadoEn, r),
+    ];
+    if (f.productoId && antibioticos.some((a) => a.id === f.productoId)) {
+      condiciones.push(eq(movimientosInventario.productoId, f.productoId));
+    }
+    const TIPOS = {
+      entradas: ['ALTA', 'ENTRADA'],
+      ventas: ['VENTA', 'CANCELACION'],
+      bajas: ['MERMA', 'AJUSTE'],
+    } as const;
+    const tipos = f.tipo && f.tipo in TIPOS ? TIPOS[f.tipo as keyof typeof TIPOS] : null;
+    if (tipos) condiciones.push(inArray(movimientosInventario.tipo, [...tipos]));
+
+    const LIMITE = 2000;
+    const movimientos = await this.db
+      .select({
+        id: movimientosInventario.id,
+        fecha: movimientosInventario.creadoEn,
+        tipo: movimientosInventario.tipo,
+        cantidad: movimientosInventario.cantidad,
+        existenciaDespues: movimientosInventario.existenciaDespues,
+        motivo: movimientosInventario.motivo,
+        productoId: productos.id,
+        nombre: productos.nombre,
+        sustanciaActiva: productos.sustanciaActiva,
+        concentracion: productos.concentracion,
+        presentacion: productos.presentacion,
+        usuario: usuarios.nombre,
+        ventaId: movimientosInventario.ventaId,
+        ventaFolio: ventas.folio,
+        numero: registroAntibioticos.numero,
+        medicoNombre: registroAntibioticos.medicoNombre,
+        medicoCedula: registroAntibioticos.medicoCedula,
+        medicoDomicilio: registroAntibioticos.medicoDomicilio,
+        fechaReceta: registroAntibioticos.fechaReceta,
+        recetaRetenida: registroAntibioticos.recetaRetenida,
+      })
+      .from(movimientosInventario)
+      .innerJoin(productos, eq(productos.id, movimientosInventario.productoId))
+      .leftJoin(usuarios, eq(usuarios.id, movimientosInventario.usuarioId))
+      .leftJoin(ventas, eq(ventas.id, movimientosInventario.ventaId))
+      .leftJoin(
+        registroAntibioticos,
+        and(
+          eq(registroAntibioticos.ventaId, movimientosInventario.ventaId),
+          eq(registroAntibioticos.productoId, movimientosInventario.productoId),
+        ),
+      )
+      .where(and(...condiciones))
+      .orderBy(asc(movimientosInventario.creadoEn), asc(movimientosInventario.id))
+      .limit(LIMITE + 1);
+
+    return { ...r, antibioticos, movimientos: movimientos.slice(0, LIMITE), mas: movimientos.length > LIMITE };
   }
 
   /** Números para el menú y las pestañas del inventario. */

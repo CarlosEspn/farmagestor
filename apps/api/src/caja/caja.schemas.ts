@@ -41,6 +41,9 @@ export const ventaSchema = z.object({
       medicoNombre: z.string().trim().min(3, 'Escribe el nombre del médico').max(150),
       medicoCedula: z.string().trim().min(4, 'Escribe la cédula del médico').max(30),
       fechaReceta: z.iso.date('Escribe la fecha de la receta'),
+      /** true: la farmacia se queda con la receta. false: se sella y se regresa (entonces hace falta el domicilio). */
+      retenida: z.boolean().default(true),
+      medicoDomicilio: textoOpcional(200),
     })
     .optional()
     .nullable(),

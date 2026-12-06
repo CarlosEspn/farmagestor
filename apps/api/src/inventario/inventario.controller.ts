@@ -57,6 +57,18 @@ export class InventarioController {
   }
 
   /** Cuántos hay por reabastecer, por caducar, activos y desactivados (para el menú). */
+  /** Libro de control de antibióticos (entradas, ventas con receta, cancelaciones, ajustes y bajas). */
+  @Get('antibioticos/libro')
+  libroAntibioticos(
+    @CurrentUser() user: SessionUser,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+    @Query('producto') productoId?: string,
+    @Query('tipo') tipo?: string,
+  ) {
+    return this.inventario.libroAntibioticos(user, { desde, hasta, productoId, tipo });
+  }
+
   @Get('contadores')
   contadores(@CurrentUser() user: SessionUser) {
     return this.inventario.contadores(user);

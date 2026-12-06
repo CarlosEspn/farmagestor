@@ -85,6 +85,7 @@ export default function TicketPage() {
         </div>
         <p>Atendió: {venta.cajero}</p>
         {venta.recetaFolio !== null && <p>Receta folio {venta.recetaFolio}</p>}
+        {venta.antibioticos && <p>Registro de antibióticos {venta.antibioticos.numero}</p>}
 
         {venta.estado === "CANCELADA" && (
           <p className="my-2 border-2 border-black py-1 text-center text-[14px] font-bold">VENTA CANCELADA</p>

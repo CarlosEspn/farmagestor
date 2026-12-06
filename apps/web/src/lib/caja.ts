@@ -56,6 +56,8 @@ export interface Ticket {
   recetaFolio: number | null;
   farmacia: { id: string; nombre: string; direccion: string | null; telefono: string | null; logoVersion: string | null };
   items: { descripcion: string; cantidad: number; precioUnitario: string; subtotal: string }[];
+  /** Número del libro de antibióticos y si la farmacia se quedó con la receta. */
+  antibioticos: { numero: number; retenida: boolean } | null;
 }
 
 export interface VentaResumen {

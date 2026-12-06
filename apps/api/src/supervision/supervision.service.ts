@@ -1,36 +1,19 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { alias, type PgColumn } from 'drizzle-orm/pg-core';
+import { alias } from 'drizzle-orm/pg-core';
 import type { SessionUser } from '../auth/session.js';
 import { anotar, GRUPOS_EVENTO } from '../bitacora/bitacora.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
+import { enRango, rango, type Rango } from '../common/rango.js';
 import { ConsultorioService } from '../consultorio/consultorio.service.js';
 import { DB, type Database } from '../db/db.module.js';
 import { bitacora, consultas, detalleVenta, pacientes, recetas, turnosCaja, usuarios, ventas } from '../db/schema.js';
-import { diasEntre, hoy, ZONA_HORARIA } from '../suscripcion/fechas.js';
+import { ZONA_HORARIA } from '../suscripcion/fechas.js';
 
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Hasta cuántos renglones se mandan en una lista; para más, se filtra por menos días o por empleado. */
 const LIMITE = 500;
-
-interface Rango {
-  desde: string;
-  hasta: string;
-}
-
-/** Días a revisar (hora de México). Sin fechas, hoy. */
-function rango(desde?: string, hasta?: string): Rango {
-  const d = desde && FECHA.test(desde) ? desde : hoy();
-  const h = hasta && FECHA.test(hasta) ? hasta : d;
-  if (h < d) throw new BadRequestException('La fecha final va antes que la inicial');
-  if (diasEntre(d, h) > 366) throw new BadRequestException('Elige a lo mucho un año');
-  return { desde: d, hasta: h };
-}
-
-const enRango = (col: PgColumn, r: Rango) =>
-  sql`(${col} at time zone ${ZONA_HORARIA})::date between ${r.desde}::date and ${r.hasta}::date`;
 
 const idValido = (id?: string) => (id && UUID.test(id) ? id : null);
 

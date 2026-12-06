@@ -245,13 +245,23 @@ export class CajaService {
             medicoNombre: receta.medicoNombre,
             medicoCedula: receta.medicoCedula,
             fechaReceta: receta.fechaReceta,
+            retenida: true,
+            medicoDomicilio: null,
           };
+        }
+        // El consultorio está en la farmacia: su domicilio es el del médico.
+        if (datosReceta && !datosReceta.retenida && !datosReceta.medicoDomicilio) {
+          const [f] = await tx.select({ direccion: farmacias.direccion }).from(farmacias).where(eq(farmacias.id, farmaciaId));
+          datosReceta = { ...datosReceta, medicoDomicilio: f?.direccion ?? null };
         }
       }
 
       const antibioticos = renglones.filter((r) => r.p.esAntibiotico);
       if (antibioticos.length > 0 && !datosReceta) {
         throw new BadRequestException('Para vender antibióticos captura los datos de la receta');
+      }
+      if (antibioticos.length > 0 && !datosReceta!.retenida && !datosReceta!.medicoDomicilio) {
+        throw new BadRequestException('Si la receta se regresa al cliente, escribe el domicilio del médico');
       }
 
       let efectivoRecibido: string | null = null;
@@ -320,16 +330,27 @@ export class CajaService {
         ventaId: venta.id,
       });
 
-      for (const { p, cantidad } of antibioticos) {
-        await tx.insert(registroAntibioticos).values({
-          farmaciaId,
-          ventaId: venta.id,
-          productoId: p.id,
-          cantidad,
-          medicoNombre: datosReceta!.medicoNombre,
-          medicoCedula: datosReceta!.medicoCedula,
-          fechaReceta: datosReceta!.fechaReceta,
-        });
+      if (antibioticos.length > 0) {
+        // Un número del libro por receta; el cajero lo anota en la receta.
+        const [{ numero }] = await tx
+          .update(farmacias)
+          .set({ ultimoRegistroAntibiotico: sql`${farmacias.ultimoRegistroAntibiotico} + 1` })
+          .where(eq(farmacias.id, farmaciaId))
+          .returning({ numero: farmacias.ultimoRegistroAntibiotico });
+        for (const { p, cantidad } of antibioticos) {
+          await tx.insert(registroAntibioticos).values({
+            farmaciaId,
+            ventaId: venta.id,
+            productoId: p.id,
+            cantidad,
+            numero,
+            medicoNombre: datosReceta!.medicoNombre,
+            medicoCedula: datosReceta!.medicoCedula,
+            medicoDomicilio: datosReceta!.retenida ? null : datosReceta!.medicoDomicilio,
+            fechaReceta: datosReceta!.fechaReceta,
+            recetaRetenida: datosReceta!.retenida,
+          });
+        }
       }
       return venta.id;
     });
@@ -378,8 +399,19 @@ export class CajaService {
       .from(detalleVenta)
       .where(eq(detalleVenta.ventaId, ventaId))
       .orderBy(asc(detalleVenta.descripcion));
+    // Número del libro de antibióticos y qué se hizo con la receta, si la venta llevó antibióticos.
+    const [antibioticos] = await this.db
+      .select({ numero: registroAntibioticos.numero, retenida: registroAntibioticos.recetaRetenida })
+      .from(registroAntibioticos)
+      .where(eq(registroAntibioticos.ventaId, ventaId))
+      .limit(1);
     const { logoActualizadoEn, ...farmacia } = venta.farmacia;
-    return { ...venta, farmacia: { ...farmacia, logoVersion: versionLogo(logoActualizadoEn) }, items };
+    return {
+      ...venta,
+      farmacia: { ...farmacia, logoVersion: versionLogo(logoActualizadoEn) },
+      items,
+      antibioticos: antibioticos ?? null,
+    };
   }
 
   // ---------- Recetas del consultorio ----------
