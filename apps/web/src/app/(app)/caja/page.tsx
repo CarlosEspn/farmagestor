@@ -10,6 +10,7 @@ import { folioDeCodigo, type RecetaCaja } from "@/lib/consultorio";
 import { aCentavos, FORMAS_PAGO, fechaHora, hora, pesos, type FormaPago } from "@/lib/dinero";
 import { descripcion, ubicacion } from "@/lib/productos";
 import { fechaLarga, hoy } from "@/lib/suscripcion";
+import { imprimirTicketAqui, ponerTicketAutomatico, ticketAutomatico, useTicketAutomatico } from "@/lib/ticket-automatico";
 import { textoError } from "@/lib/use-mensaje";
 
 export default function CajaPage() {
@@ -131,6 +132,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [cobrada, setCobrada] = useState<Ticket | null>(null);
+  // Cómo va el ticket que se imprime solo al cobrar (si está prendido en esta computadora).
+  const [estadoTicket, setEstadoTicket] = useState<EstadoTicket>(null);
   const cobradaRef = useRef<Ticket | null>(null);
   cobradaRef.current = cobrada;
   // Cantidad que tenía un renglón al empezar a escribirla, para saber si al final la bajaron.
@@ -426,6 +429,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
         },
       });
       setCobrada(venta);
+      if (ticketAutomatico()) mandarTicket(venta.id);
       // Un médico nuevo queda en la lista para la próxima venta.
       if (venta.antibioticos && !doctorElegido) cargarMedicos();
     } catch (err) {
@@ -436,9 +440,17 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     }
   }
 
+  function mandarTicket(ventaId: string) {
+    setEstadoTicket("imprimiendo");
+    imprimirTicketAqui(ventaId)
+      .then(() => setEstadoTicket((e) => (e === null ? null : "impreso")))
+      .catch(() => setEstadoTicket((e) => (e === null ? null : "error")));
+  }
+
   /** `inicial`: lo primero que mandó el lector si escanearon estando en la pantalla de venta cobrada. */
   function nuevaVenta(inicial = "") {
     setCobrada(null);
+    setEstadoTicket(null);
     cambiarCarrito(() => []);
     cambiarTexto(inicial);
     setRecibido("");
@@ -487,7 +499,10 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     el.setSelectionRange(el.value.length, el.value.length);
   }, [cobrada]);
 
-  if (cobrada) return <VentaCobrada venta={cobrada} onNueva={nuevaVenta} />;
+  if (cobrada)
+    return (
+      <VentaCobrada venta={cobrada} onNueva={nuevaVenta} estadoTicket={estadoTicket} onImprimir={() => mandarTicket(cobrada.id)} />
+    );
 
   return (
     <>
@@ -751,15 +766,31 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           )}
 
           {antibioticos.length > 0 && (
-            <fieldset className="flex flex-col gap-3 rounded-xl border border-minimo/40 bg-minimo/5 p-3">
+            // min-w-0: sin esto, el nombre más largo de la lista de médicos ensancha el recuadro y se sale del panel.
+            <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-minimo/40 bg-minimo/5 p-3">
               <legend className="px-1 text-[14px] font-semibold text-alerta">Receta del antibiótico</legend>
               <p className="text-[13px] text-alerta">
-                Es obligatorio registrar la receta de {antibioticos.map((r) => r.producto.nombre).join(", ")}.
-                {recetaCargada && ` Los datos se tomaron de la receta folio ${recetaCargada.folio}.`}
+                {listaNombres(antibioticos.map((r) => r.producto.nombre))}{" "}
+                {antibioticos.length === 1 ? "es antibiótico: anota quién lo recetó" : "son antibióticos: anota quién los recetó"}{" "}
+                para el libro de antibióticos.
               </p>
+              {recetaCargada && (
+                <p className="rounded-lg bg-superficie px-3 py-2 text-[14px] text-texto">
+                  Receta folio {recetaCargada.folio} del consultorio. Recetó{" "}
+                  <span className="font-semibold text-tinta">{recetaCargada.medicoNombre}</span>
+                  {recetaCargada.medicoCedula && `, cédula ${recetaCargada.medicoCedula}`}, el {fechaLarga(recetaCargada.fecha)}.
+                </p>
+              )}
               {!recetaCargada && hayMedicos && (
-                <Campo etiqueta="Médico que recetó">
-                  <Selector value={receta.medico} onChange={(e) => elegirMedico(e.target.value)}>
+                <Campo
+                  etiqueta="Médico que recetó"
+                  ayuda={
+                    receta.medico.startsWith("o:") || receta.medico === "nuevo"
+                      ? "Las recetas de otros médicos y de otras farmacias no llevan folio: solo se anotan los datos del médico."
+                      : undefined
+                  }
+                >
+                  <Selector value={receta.medico} onChange={(e) => elegirMedico(e.target.value)} className="w-full min-w-0">
                     <option value="">Elige al médico</option>
                     {medicos.deLaFarmacia.length > 0 && (
                       <optgroup label="Doctores de tu farmacia">
@@ -783,9 +814,10 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                   </Selector>
                 </Campo>
               )}
-              {escribirMedico && (
+              {doctorElegido && <FolioEnReceta onCargar={cargarReceta} />}
+              {escribirMedico && !(recetaCargada?.medicoCedula) && (
                 <>
-                  <Campo etiqueta={hayMedicos && !recetaCargada ? "Nombre del médico" : "Médico que recetó"}>
+                  <Campo etiqueta={hayMedicos || recetaCargada ? "Nombre del médico" : "Médico que recetó"}>
                     <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
                   </Campo>
                   <Campo etiqueta="Cédula profesional">
@@ -793,14 +825,16 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                   </Campo>
                 </>
               )}
-              <Campo etiqueta="Fecha de la receta">
-                <Entrada
-                  type="date"
-                  max={hoy()}
-                  value={receta.fechaReceta}
-                  onChange={(e) => setReceta((r) => ({ ...r, fechaReceta: e.target.value }))}
-                />
-              </Campo>
+              {!recetaCargada && (
+                <Campo etiqueta="Fecha de la receta">
+                  <Entrada
+                    type="date"
+                    max={hoy()}
+                    value={receta.fechaReceta}
+                    onChange={(e) => setReceta((r) => ({ ...r, fechaReceta: e.target.value }))}
+                  />
+                </Campo>
+              )}
               <div role="radiogroup" aria-label="Qué se hace con la receta" className="flex flex-col gap-1.5">
                 <span className="text-[14px] font-semibold text-tinta">¿Qué pasa con la receta?</span>
                 {(
@@ -866,6 +900,53 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
         </Panel>
       </div>
     </>
+  );
+}
+
+/** "Amoxil", "Amoxil y Cipro", "Amoxil, Cipro y Bactrim". */
+function listaNombres(nombres: string[]) {
+  return nombres.length <= 1 ? (nombres[0] ?? "") : `${nombres.slice(0, -1).join(", ")} y ${nombres.at(-1)}`;
+}
+
+/** Para un doctor de la farmacia: con el folio se toma la receta que hizo en el consultorio. */
+function FolioEnReceta({ onCargar }: { onCargar: (folio: number) => Promise<void> }) {
+  const [folio, setFolio] = useState("");
+  const [cargando, setCargando] = useState(false);
+  async function cargar() {
+    if (!folio || cargando) return;
+    setCargando(true);
+    await onCargar(Number(folio));
+    setCargando(false);
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="folio-receta" className="text-[14px] font-semibold text-tinta">
+        Folio de la receta
+      </label>
+      <div className="flex gap-2">
+        <Entrada
+          id="folio-receta"
+          type="number"
+          min="1"
+          inputMode="numeric"
+          value={folio}
+          onChange={(e) => setFolio(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              cargar();
+            }
+          }}
+          className="w-full min-w-0"
+        />
+        <Boton type="button" variante="secundario" onClick={cargar} disabled={!folio || cargando} className="shrink-0">
+          {cargando ? "Cargando…" : "Cargar"}
+        </Boton>
+      </div>
+      <span className="text-[13px] text-grafito">
+        Viene junto al código de barras de la receta. También puedes escanear ese código en el buscador.
+      </span>
+    </div>
   );
 }
 
@@ -1021,7 +1102,21 @@ function Pastilla({ tono, children }: { tono: "alerta"; children: React.ReactNod
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${color}`}>{children}</span>;
 }
 
-function VentaCobrada({ venta, onNueva }: { venta: Ticket; onNueva: (inicial?: string) => void }) {
+type EstadoTicket = "imprimiendo" | "impreso" | "error" | null;
+
+function VentaCobrada({
+  venta,
+  onNueva,
+  estadoTicket,
+  onImprimir,
+}: {
+  venta: Ticket;
+  onNueva: (inicial?: string) => void;
+  estadoTicket: EstadoTicket;
+  /** Imprime aquí mismo (sin otra pestaña); se usa cuando el ticket sale solo al cobrar. */
+  onImprimir: () => void;
+}) {
+  const automatico = useTicketAutomatico();
   // Si escanean el siguiente producto sin dar clic en Nueva venta, la venta nueva empieza con ese código.
   useEffect(() => {
     function alTeclear(e: globalThis.KeyboardEvent) {
@@ -1054,14 +1149,52 @@ function VentaCobrada({ venta, onNueva }: { venta: Ticket; onNueva: (inicial?: s
           </p>
         </div>
       )}
-      <div className="mt-8 flex flex-col gap-2">
-        <Boton onClick={() => imprimirTicket(venta.id)} className="h-12" autoFocus>
-          Imprimir ticket
-        </Boton>
-        <Boton variante="secundario" onClick={() => onNueva()} className="h-12">
-          Nueva venta
-        </Boton>
-      </div>
+      {estadoTicket && (
+        <p
+          role="status"
+          className={`mt-6 text-[15px] font-semibold ${estadoTicket === "error" ? "text-agotado" : "text-grafito"}`}
+        >
+          {
+            {
+              imprimiendo: "Imprimiendo el ticket…",
+              impreso: "El ticket se mandó a la impresora.",
+              error: "No se pudo imprimir el ticket. Dale en Imprimir otra vez.",
+            }[estadoTicket]
+          }
+        </p>
+      )}
+      {automatico ? (
+        // El ticket ya salió: Enter empieza la siguiente venta.
+        <div className="mt-8 flex flex-col gap-2">
+          <Boton onClick={() => onNueva()} className="h-12" autoFocus>
+            Nueva venta
+          </Boton>
+          <Boton variante="secundario" onClick={onImprimir} className="h-12">
+            {estadoTicket ? "Imprimir otra vez" : "Imprimir ticket"}
+          </Boton>
+        </div>
+      ) : (
+        <div className="mt-8 flex flex-col gap-2">
+          <Boton onClick={() => imprimirTicket(venta.id)} className="h-12" autoFocus>
+            Imprimir ticket
+          </Boton>
+          <Boton variante="secundario" onClick={() => onNueva()} className="h-12">
+            Nueva venta
+          </Boton>
+        </div>
+      )}
+      <label className="mt-6 flex cursor-pointer items-start gap-2.5 text-left">
+        <input
+          type="checkbox"
+          checked={automatico}
+          onChange={(e) => ponerTicketAutomatico(e.target.checked)}
+          className="mt-1 accent-acento"
+        />
+        <span>
+          <span className="block text-[14px] font-semibold text-tinta">Imprimir el ticket solo en cada venta</span>
+          <span className="block text-[13px] text-grafito">Se guarda en esta computadora.</span>
+        </span>
+      </label>
     </div>
   );
 }

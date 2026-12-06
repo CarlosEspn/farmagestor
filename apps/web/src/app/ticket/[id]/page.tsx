@@ -9,8 +9,13 @@ import { textoError } from "@/lib/use-mensaje";
 
 /**
  * Ticket para impresora térmica de 80 mm (también sale bien en 58 mm porque el texto se acomoda).
- * Se abre en otra pestaña y manda a imprimir solo en cuanto carga.
+ * Se abre en otra pestaña y manda a imprimir solo en cuanto carga. La caja también lo carga en un
+ * marco escondido para imprimir al cobrar; entonces le avisa a la caja cuando ya se mandó.
  */
+function avisarCaja(tipo: "ticket-impreso" | "ticket-error") {
+  if (window.parent !== window) window.parent.postMessage({ tipo }, window.location.origin);
+}
+
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
   const [venta, setVenta] = useState<Ticket | null>(null);
@@ -21,7 +26,10 @@ export default function TicketPage() {
   useEffect(() => {
     api<Ticket>(`/caja/ventas/${id}`)
       .then(setVenta)
-      .catch((e) => setError(textoError(e, "No se pudo cargar el ticket")));
+      .catch((e) => {
+        setError(textoError(e, "No se pudo cargar el ticket"));
+        avisarCaja("ticket-error");
+      });
   }, [id]);
 
   // Espera al logo (si hay) para que salga impreso; si tarda, imprime de todos modos.
@@ -31,8 +39,13 @@ export default function TicketPage() {
       const t = setTimeout(() => setLogoListo(true), 1500);
       return () => clearTimeout(t);
     }
-    impreso.current = true;
-    const t = setTimeout(() => window.print(), 150);
+    // Se marca como impreso hasta imprimir: en modo de desarrollo React corre esto dos veces y cancela la primera.
+    const t = setTimeout(() => {
+      if (impreso.current) return;
+      impreso.current = true;
+      window.print();
+      avisarCaja("ticket-impreso");
+    }, 150);
     return () => clearTimeout(t);
   }, [venta, logoListo]);
 
