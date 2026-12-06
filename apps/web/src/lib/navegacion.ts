@@ -1,8 +1,12 @@
 import type { NombreIcono } from "@/components/iconos";
 import type { Rol } from "./api";
 
+/** Evento para que el menú vuelva a pedir sus números sin cambiar de pantalla (al recibir un pedido, por ejemplo). */
+export const EVENTO_CONTADORES = "fg-contadores";
+export const actualizarContadores = () => window.dispatchEvent(new Event(EVENTO_CONTADORES));
+
 /** Números que se muestran en el menú junto a una opción. */
-export type ClaveContador = "reabastecer" | "caducidades";
+export type ClaveContador = "reabastecer" | "caducidades" | "pedidos";
 
 export interface SubSeccion {
   href: string;
@@ -54,11 +58,13 @@ export const SECCIONES: Seccion[] = [
   {
     href: "/inventario",
     nombre: "Inventario",
-    descripcion: "Medicamentos, existencias y lista de lo que hay que reabastecer",
+    descripcion: "Medicamentos, existencias, pedidos a proveedores y lista de lo que hay que reabastecer",
     icono: "inventario",
     roles: ["GERENTE"],
     hijos: [
       { href: "/inventario/reabastecer", nombre: "Por reabastecer", contador: "reabastecer" },
+      { href: "/inventario/pedidos", nombre: "Pedidos", contador: "pedidos" },
+      { href: "/inventario/proveedores", nombre: "Proveedores" },
       { href: "/inventario/caducidades", nombre: "Por caducar", contador: "caducidades" },
       { href: "/inventario/antibioticos", nombre: "Libro de antibióticos" },
     ],

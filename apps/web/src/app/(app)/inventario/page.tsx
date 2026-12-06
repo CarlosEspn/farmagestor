@@ -13,11 +13,13 @@ import {
 } from "@/components/inventario-campos";
 import { InventarioConsulta } from "@/components/inventario-consulta";
 import { PestanasInventario, useContadores, type Filtro } from "@/components/inventario-pestanas";
+import { ElegirProveedor } from "@/components/pedidos";
 import { Icono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fechaHora, pesos } from "@/lib/dinero";
+import type { Proveedor } from "@/lib/pedidos";
 import {
   costoPromedio,
   descripcion,
@@ -366,6 +368,8 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
   const [noCaduca, setNoCaduca] = useState(false);
   const [lote, setLote] = useState("");
   const [costo, setCosto] = useState(p.costo === null ? "" : String(Number(p.costo)));
+  const { datos: proveedores } = useLista<Proveedor>("/proveedores");
+  const [proveedorId, setProveedorId] = useState("");
   const [motivo, setMotivo] = useState("");
   const [donde, setDonde] = useState<UbicacionForm>(ubicacionAForm(p));
   const [mensaje, setMensaje] = useMensaje(8000);
@@ -383,6 +387,7 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
         body: {
           cantidad: Number(cantidad),
           costo: costo === "" ? null : Number(costo),
+          proveedorId: proveedorId || null,
           motivo,
           ...(noCaduca ? { sinCaducidad: true } : { caducidad, lote }),
           ...cambiosUbicacion(p, donde),
@@ -436,9 +441,20 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
         </Campo>
         <CostoDespues producto={p} cantidad={Number(cantidad)} costo={costo} />
       </div>
-      <Campo etiqueta="Nota (opcional)">
-        <Entrada value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Proveedor, factura…" className="w-full max-w-md" />
-      </Campo>
+      <div className="grid max-w-3xl gap-4 md:grid-cols-2">
+        <ElegirProveedor
+          valor={proveedorId}
+          onChange={setProveedorId}
+          proveedores={proveedores}
+          onNuevo={() => {}}
+          etiqueta="Proveedor (opcional)"
+          opcional
+          permitirNuevo={false}
+        />
+        <Campo etiqueta="Nota (opcional)">
+          <Entrada value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Número de factura…" />
+        </Campo>
+      </div>
       <CamposUbicacion
         valor={donde}
         onChange={setDonde}
@@ -802,6 +818,7 @@ interface Movimiento {
   existenciaDespues: number;
   costoUnitario: string | null;
   motivo: string | null;
+  proveedor: string | null;
   usuario: string | null;
   creadoEn: string;
 }
@@ -836,7 +853,9 @@ function Historial({ producto: p }: { producto: Producto }) {
               <td className="py-2 pr-4 text-right">{m.existenciaDespues}</td>
               <td className="py-2 pr-4 text-right">{m.costoUnitario !== null ? pesos(m.costoUnitario) : ""}</td>
               <td className="py-2 pr-4">{m.usuario ?? ""}</td>
-              <td className="py-2 text-grafito">{m.motivo !== NOMBRE_MOVIMIENTO[m.tipo] ? m.motivo : ""}</td>
+              <td className="py-2 text-grafito">
+                {[m.proveedor && `Proveedor: ${m.proveedor}`, m.motivo !== NOMBRE_MOVIMIENTO[m.tipo] && m.motivo].filter(Boolean).join(". ")}
+              </td>
             </tr>
           ))}
         </tbody>

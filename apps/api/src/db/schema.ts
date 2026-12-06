@@ -50,6 +50,8 @@ export const farmacias = pgTable('farmacias', {
   ultimoFolioReceta: integer('ultimo_folio_receta').notNull().default(0),
   // Último número del libro de antibióticos (se anota en la receta que se queda).
   ultimoRegistroAntibiotico: integer('ultimo_registro_antibiotico').notNull().default(0),
+  // Último folio de pedido a proveedores.
+  ultimoPedido: integer('ultimo_pedido').notNull().default(0),
   creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -171,6 +173,9 @@ export const movimientosInventario = pgTable(
     costoUnitario: numeric('costo_unitario', { precision: 10, scale: 2 }),
     motivo: text('motivo'),
     ventaId: uuid('venta_id'),
+    // De qué proveedor y de qué pedido llegó la mercancía (si se anotó).
+    proveedorId: uuid('proveedor_id').references(() => proveedores.id),
+    pedidoId: uuid('pedido_id').references(() => pedidos.id),
     usuarioId: uuid('usuario_id').references(() => usuarios.id),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -482,4 +487,82 @@ export const bitacora = pgTable(
     index('bitacora_farmacia_idx').on(t.farmaciaId, t.creadoEn),
     index('bitacora_usuario_idx').on(t.usuarioId, t.creadoEn),
   ],
+);
+
+// ---------- Proveedores y pedidos ----------
+
+/** A quién le compra la farmacia. Se guardan para solo elegirlos al hacer un pedido. */
+export const proveedores = pgTable(
+  'proveedores',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    nombre: text('nombre').notNull(),
+    // Para mandarle el pedido por WhatsApp.
+    telefono: text('telefono'),
+    agente: text('agente'),
+    // Días en que pasa el agente o entrega: 1 = lunes … 7 = domingo.
+    diasVisita: integer('dias_visita').array().notNull().default(sql`'{}'::integer[]`),
+    rfc: text('rfc'),
+    direccion: text('direccion'),
+    activo: boolean('activo').notNull().default(true),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  // El mismo nombre no se repite en una farmacia (sin importar mayúsculas).
+  (t) => [uniqueIndex('proveedores_nombre_unico').on(t.farmaciaId, sql`lower(${t.nombre})`)],
+);
+
+/** PENDIENTE: ya se pidió y no ha llegado. RECIBIDO: ya se le dio entrada. CANCELADO: ya no va a llegar. */
+export const estadoPedidoEnum = pgEnum('estado_pedido', ['PENDIENTE', 'RECIBIDO', 'CANCELADO']);
+
+export const pedidos = pgTable(
+  'pedidos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    folio: integer('folio').notNull(),
+    proveedorId: uuid('proveedor_id')
+      .notNull()
+      .references(() => proveedores.id),
+    estado: estadoPedidoEnum('estado').notNull().default('PENDIENTE'),
+    nota: text('nota'),
+    creadoPor: uuid('creado_por')
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    recibidoEn: timestamp('recibido_en', { withTimezone: true }),
+    recibidoPor: uuid('recibido_por').references(() => usuarios.id),
+    canceladoEn: timestamp('cancelado_en', { withTimezone: true }),
+    canceladoPor: uuid('cancelado_por').references(() => usuarios.id),
+  },
+  (t) => [
+    uniqueIndex('pedidos_folio_unico').on(t.farmaciaId, t.folio),
+    index('pedidos_farmacia_idx').on(t.farmaciaId, t.estado, t.creadoEn),
+  ],
+);
+
+/** Lo que lleva cada pedido: lo que se pidió y, al recibirlo, lo que llegó y a cuánto. */
+export const pedidoDetalle = pgTable(
+  'pedido_detalle',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pedidoId: uuid('pedido_id')
+      .notNull()
+      .references(() => pedidos.id),
+    productoId: uuid('producto_id')
+      .notNull()
+      .references(() => productos.id),
+    cantidad: integer('cantidad').notNull(),
+    cantidadRecibida: integer('cantidad_recibida'),
+    costoUnitario: numeric('costo_unitario', { precision: 10, scale: 2 }),
+  },
+  (t) => [uniqueIndex('pedido_detalle_unico').on(t.pedidoId, t.productoId)],
 );

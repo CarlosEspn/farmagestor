@@ -9,7 +9,7 @@ const precioSchema = z
   .max(1_000_000, 'El precio es demasiado alto');
 
 /** Lo que le cuesta a la farmacia cada pieza (puede ser 0 si fue regalo o muestra). */
-const costoSchema = z
+export const costoSchema = z
   .number('Escribe el costo')
   .min(0, 'El costo no puede ser negativo')
   .max(1_000_000, 'El costo es demasiado alto');
@@ -19,9 +19,9 @@ const stockMinimoSchema = entero('Escribe el stock mínimo')
   .max(100_000, 'El mínimo es demasiado alto');
 
 /** Mes de caducidad como viene impreso en la caja: "2027-03". */
-const mesSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Elige el mes y el año de caducidad');
+export const mesSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Elige el mes y el año de caducidad');
 
-const loteSchema = textoOpcional(40);
+export const loteSchema = textoOpcional(40);
 
 // Ubicación en la farmacia (todo opcional). El nivel 1 es la repisa de arriba.
 const estanteSchema = z.string().trim().max(20, 'El estante es muy largo (máximo 20 letras)');
@@ -96,6 +96,8 @@ export const entradaSchema = z
     cantidad: entero('Escribe cuántas piezas llegaron').min(1, 'Debe ser al menos 1').max(100_000),
     /** Lo que se pagó por cada pieza de esta compra; con eso se saca el costo promedio. */
     costo: costoSchema.optional().nullable().transform((v) => v ?? null),
+    /** A quién se le compró (uno de los proveedores guardados). */
+    proveedorId: z.uuid('Proveedor no válido').optional().nullable().transform((v) => v ?? null),
     motivo: textoOpcional(200),
     caducidad: mesSchema.optional().nullable(),
     /** Para lo que no caduca (algodón, gasas…). */

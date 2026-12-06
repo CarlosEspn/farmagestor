@@ -4,6 +4,8 @@ import type { Producto } from "./productos";
 export interface ProductoReabastecer extends Producto {
   vendidos30: number;
   vendidos7: number;
+  /** Si ya está en un pedido que no ha llegado. */
+  pedido: { id: string; folio: number; cantidad: number; proveedor: string } | null;
 }
 
 export const COBERTURAS = [

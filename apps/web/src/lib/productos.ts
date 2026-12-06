@@ -81,6 +81,8 @@ export interface Contadores {
   porCaducar: number;
   /** Productos activos sin costo anotado. */
   sinCosto: number;
+  /** Pedidos a proveedores que todavía no llegan. */
+  pedidosPorLlegar: number;
 }
 
 /** Cuánto se gana por pieza y qué parte del precio es. null si falta el costo o el precio. */

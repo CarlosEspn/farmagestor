@@ -5,7 +5,18 @@ import { anotar, nombreProducto, pesos } from '../bitacora/bitacora.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
 import { enRango, rango } from '../common/rango.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
-import { detalleVenta, lotes, movimientosInventario, productos, registroAntibioticos, usuarios, ventas } from '../db/schema.js';
+import {
+  detalleVenta,
+  lotes,
+  movimientosInventario,
+  pedidoDetalle,
+  pedidos,
+  proveedores,
+  productos,
+  registroAntibioticos,
+  usuarios,
+  ventas,
+} from '../db/schema.js';
 import { hoy, sumarMeses } from '../suscripcion/fechas.js';
 import type {
   ActualizarProductoDto,
@@ -43,6 +54,40 @@ async function completarCostosPasados(tx: Tx, productoId: string, costo: string)
     .update(detalleVenta)
     .set({ costoUnitario: costo })
     .where(and(eq(detalleVenta.productoId, productoId), isNull(detalleVenta.costoUnitario)));
+}
+
+/** Lo que hace falta para sumar mercancía a un producto. */
+export interface DatosEntrada {
+  cantidad: number;
+  costo: number | null;
+  caducidad?: string | null;
+  sinCaducidad: boolean;
+  lote: string | null;
+  motivo: string | null;
+  proveedorId?: string | null;
+  pedidoId?: string | null;
+  ubicacion?: { estante?: string | null; nivel?: number | null; espacio?: number | null };
+  /** Lo que se agrega al renglón del historial (" de Nadro"); null = no se anota renglón para este producto. */
+  historial: string | null;
+}
+
+/** La caducidad no puede haber pasado ni estar a más de 15 años. */
+export function validarCaducidad(caducidad: string | null | undefined, sinCaducidad: boolean) {
+  if (sinCaducidad || !caducidad) return;
+  if (caducidad < mesActual()) throw new BadRequestException('Esa caducidad ya pasó; revisa el mes y el año');
+  if (caducidad > sumarMeses(hoy(), 12 * 15).slice(0, 7)) {
+    throw new BadRequestException('Revisa el año de caducidad: es demasiado lejano');
+  }
+}
+
+/** Un proveedor activo de la farmacia, o error. */
+export async function proveedorDe(tx: Database | Tx, farmaciaId: string, id: string) {
+  const [proveedor] = await tx
+    .select({ id: proveedores.id, nombre: proveedores.nombre })
+    .from(proveedores)
+    .where(and(eq(proveedores.id, id), eq(proveedores.farmaciaId, farmaciaId), eq(proveedores.activo, true)));
+  if (!proveedor) throw new BadRequestException('Ese proveedor no es de tu farmacia');
+  return proveedor;
 }
 
 /** Texto de búsqueda seguro para ILIKE (los % y _ del usuario se toman literal). */
@@ -115,10 +160,38 @@ export class InventarioService {
       )
       .groupBy(detalleVenta.productoId);
     const porProducto = new Map(vendidos.map((v) => [v.productoId, v]));
+
+    // Lo que ya está pedido y no ha llegado, para no volverlo a pedir.
+    const pedidosPendientes = await this.db
+      .select({
+        productoId: pedidoDetalle.productoId,
+        id: pedidos.id,
+        folio: pedidos.folio,
+        cantidad: pedidoDetalle.cantidad,
+        proveedor: proveedores.nombre,
+      })
+      .from(pedidoDetalle)
+      .innerJoin(pedidos, eq(pedidos.id, pedidoDetalle.pedidoId))
+      .innerJoin(proveedores, eq(proveedores.id, pedidos.proveedorId))
+      .where(
+        and(
+          eq(pedidos.farmaciaId, farmaciaId),
+          eq(pedidos.estado, 'PENDIENTE'),
+          inArray(
+            pedidoDetalle.productoId,
+            lista.map((p) => p.id),
+          ),
+        ),
+      )
+      .orderBy(desc(pedidos.creadoEn));
+    const pedido = new Map<string, { id: string; folio: number; cantidad: number; proveedor: string }>();
+    for (const { productoId, ...p } of pedidosPendientes) if (!pedido.has(productoId)) pedido.set(productoId, p);
+
     return lista.map((p) => ({
       ...p,
       vendidos30: porProducto.get(p.id)?.vendidos30 ?? 0,
       vendidos7: porProducto.get(p.id)?.vendidos7 ?? 0,
+      pedido: pedido.get(p.id) ?? null,
     }));
   }
 
@@ -208,51 +281,64 @@ export class InventarioService {
 
   /** Llegó mercancía: suma a la existencia, guarda su lote y caducidad, y dónde se acomodó. */
   entrada(user: SessionUser, id: string, dto: EntradaDto) {
-    if (!dto.sinCaducidad && dto.caducidad) {
-      if (dto.caducidad < mesActual()) throw new BadRequestException('Esa caducidad ya pasó; revisa el mes y el año');
-      if (dto.caducidad > sumarMeses(hoy(), 12 * 15).slice(0, 7)) {
-        throw new BadRequestException('Revisa el año de caducidad: es demasiado lejano');
-      }
-    }
+    validarCaducidad(dto.caducidad, dto.sinCaducidad);
     return this.db.transaction(async (tx) => {
-      const ubicacion = {
-        ...(dto.estante !== undefined ? { estante: dto.estante } : {}),
-        ...(dto.nivel !== undefined ? { nivel: dto.nivel } : {}),
-        ...(dto.espacio !== undefined ? { espacio: dto.espacio } : {}),
-      };
-      const [antes] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
-      if (!antes) throw new NotFoundException('No existe ese producto en tu farmacia');
-      const costo = dto.costo === null ? antes.costo : costoPromedio(antes.costo, antes.existencia, dto.cantidad, dto.costo);
-      const [producto] = await tx
-        .update(productos)
-        .set({ existencia: sql`${productos.existencia} + ${dto.cantidad}`, costo, ...ubicacion })
-        .where(eq(productos.id, antes.id))
-        .returning();
-      if (antes.costo === null && producto.costo !== null) await completarCostosPasados(tx, producto.id, producto.costo);
-
-      let nota = dto.motivo;
-      if (!dto.sinCaducidad && dto.caducidad) {
-        await this.sumarALote(tx, producto, dto.lote, finDeMes(dto.caducidad), dto.cantidad);
-        const detalle = [dto.lote && `lote ${dto.lote}`, `caduca ${mesImpreso(finDeMes(dto.caducidad))}`].filter(Boolean).join(', ');
-        nota = [dto.motivo, detalle].filter(Boolean).join('. ');
-      }
-      await tx.insert(movimientosInventario).values({
-        farmaciaId: producto.farmaciaId,
-        productoId: producto.id,
-        tipo: 'ENTRADA',
-        cantidad: dto.cantidad,
-        existenciaDespues: producto.existencia,
-        costoUnitario: dto.costo === null ? null : dto.costo.toFixed(2),
-        motivo: nota,
-        usuarioId: user.id,
+      const proveedor = dto.proveedorId ? await proveedorDe(tx, farmaciaDe(user), dto.proveedorId) : null;
+      return this.registrarEntrada(tx, user, id, {
+        ...dto,
+        proveedorId: proveedor?.id ?? null,
+        ubicacion: {
+          ...(dto.estante !== undefined ? { estante: dto.estante } : {}),
+          ...(dto.nivel !== undefined ? { nivel: dto.nivel } : {}),
+          ...(dto.espacio !== undefined ? { espacio: dto.espacio } : {}),
+        },
+        historial: proveedor ? ` de ${proveedor.nombre}` : '',
       });
+    });
+  }
+
+  /**
+   * Suma mercancía a un producto: existencia, costo promedio, lote y caducidad, y su movimiento.
+   * La usan la entrada suelta y la recepción de un pedido (que anota un solo renglón en el historial por todo
+   * el pedido, por eso `historial` puede ser null).
+   */
+  async registrarEntrada(tx: Tx, user: SessionUser, id: string, d: DatosEntrada) {
+    const [antes] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
+    if (!antes) throw new NotFoundException('No existe ese producto en tu farmacia');
+    const costo = d.costo === null ? antes.costo : costoPromedio(antes.costo, antes.existencia, d.cantidad, d.costo);
+    const [producto] = await tx
+      .update(productos)
+      .set({ existencia: sql`${productos.existencia} + ${d.cantidad}`, costo, ...d.ubicacion })
+      .where(eq(productos.id, antes.id))
+      .returning();
+    if (antes.costo === null && producto.costo !== null) await completarCostosPasados(tx, producto.id, producto.costo);
+
+    let nota = d.motivo;
+    if (!d.sinCaducidad && d.caducidad) {
+      await this.sumarALote(tx, producto, d.lote, finDeMes(d.caducidad), d.cantidad);
+      const detalle = [d.lote && `lote ${d.lote}`, `caduca ${mesImpreso(finDeMes(d.caducidad))}`].filter(Boolean).join(', ');
+      nota = [d.motivo, detalle].filter(Boolean).join('. ');
+    }
+    await tx.insert(movimientosInventario).values({
+      farmaciaId: producto.farmaciaId,
+      productoId: producto.id,
+      tipo: 'ENTRADA',
+      cantidad: d.cantidad,
+      existenciaDespues: producto.existencia,
+      costoUnitario: d.costo === null ? null : d.costo.toFixed(2),
+      motivo: nota,
+      proveedorId: d.proveedorId ?? null,
+      pedidoId: d.pedidoId ?? null,
+      usuarioId: user.id,
+    });
+    if (d.historial !== null) {
       await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
         tipo: 'ENTRADA',
-        descripcion: `Dio entrada a ${dto.cantidad} de ${nombreProducto(producto)}${dto.costo !== null ? ` a ${pesos(dto.costo)} cada una` : ''}${nota ? ` (${nota})` : ''}. Ahora hay ${producto.existencia}`,
+        descripcion: `Dio entrada a ${d.cantidad} de ${nombreProducto(producto)}${d.historial}${d.costo !== null ? ` a ${pesos(d.costo)} cada una` : ''}${nota ? ` (${nota})` : ''}. Ahora hay ${producto.existencia}`,
         productoId: producto.id,
       });
-      return producto;
-    });
+    }
+    return producto;
   }
 
   /** Si ya hay un lote con el mismo número y caducidad se suma ahí; si no, se crea. */
@@ -339,11 +425,13 @@ export class InventarioService {
         existenciaDespues: movimientosInventario.existenciaDespues,
         costoUnitario: movimientosInventario.costoUnitario,
         motivo: movimientosInventario.motivo,
+        proveedor: proveedores.nombre,
         usuario: usuarios.nombre,
         creadoEn: movimientosInventario.creadoEn,
       })
       .from(movimientosInventario)
       .leftJoin(usuarios, eq(usuarios.id, movimientosInventario.usuarioId))
+      .leftJoin(proveedores, eq(proveedores.id, movimientosInventario.proveedorId))
       .where(eq(movimientosInventario.productoId, id))
       .orderBy(desc(movimientosInventario.creadoEn))
       .limit(50);
@@ -628,7 +716,11 @@ export class InventarioService {
       })
       .from(productos)
       .where(eq(productos.farmaciaId, farmaciaDe(user)));
-    return { ...p, ...(await this.resumenCaducidades(user)) };
+    const [{ pedidosPorLlegar }] = await this.db
+      .select({ pedidosPorLlegar: sql<number>`count(*)::int` })
+      .from(pedidos)
+      .where(and(eq(pedidos.farmaciaId, farmaciaDe(user)), eq(pedidos.estado, 'PENDIENTE')));
+    return { ...p, pedidosPorLlegar, ...(await this.resumenCaducidades(user)) };
   }
 
   private deSuFarmacia(user: SessionUser, id: string) {

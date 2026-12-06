@@ -71,6 +71,13 @@
       "when": 1796544468902,
       "tag": "0009_costo_y_ganancia",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796545871359,
+      "tag": "0010_proveedores_y_pedidos",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,7 @@ import { LogoFarmacia } from "@/components/logo-farmacia";
 import { Marca } from "@/components/marca";
 import { Aviso, Contador } from "@/components/ui";
 import { api, NOMBRE_ROL } from "@/lib/api";
-import { dentroDe, seccionesDe, type ClaveContador } from "@/lib/navegacion";
+import { dentroDe, EVENTO_CONTADORES, seccionesDe, type ClaveContador } from "@/lib/navegacion";
 import type { Contadores } from "@/lib/productos";
 import { cuandoVence, fechaLarga } from "@/lib/suscripcion";
 import { SesionProvider, useSesion } from "@/lib/sesion";
@@ -22,15 +22,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Los números del menú. Se vuelven a pedir cada que cambias de pantalla. */
+/** Los números del menú. Se vuelven a pedir cada que cambias de pantalla o cuando una pantalla avisa que cambiaron. */
 function useContadores(activo: boolean, pathname: string) {
   const [c, setC] = useState<Contadores | null>(null);
+  const [aviso, setAviso] = useState(0);
+  useEffect(() => {
+    const alAvisar = () => setAviso((n) => n + 1);
+    window.addEventListener(EVENTO_CONTADORES, alAvisar);
+    return () => window.removeEventListener(EVENTO_CONTADORES, alAvisar);
+  }, []);
   useEffect(() => {
     if (!activo) return;
     api<Contadores>("/productos/contadores")
       .then(setC)
       .catch(() => {});
-  }, [activo, pathname]);
+  }, [activo, pathname, aviso]);
   return c;
 }
 
@@ -48,6 +54,9 @@ function Estructura({ children }: { children: React.ReactNode }) {
     if (!clave || !contadores) return null;
     if (clave === "reabastecer") {
       return contadores.reabastecer > 0 ? <Contador n={contadores.reabastecer} tono="alerta" /> : null;
+    }
+    if (clave === "pedidos") {
+      return contadores.pedidosPorLlegar > 0 ? <Contador n={contadores.pedidosPorLlegar} /> : null;
     }
     const n = contadores.caducados + contadores.porCaducar;
     return n > 0 ? <Contador n={n} tono={contadores.caducados > 0 ? "peligro" : "alerta"} /> : null;

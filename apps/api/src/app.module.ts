@@ -6,6 +6,7 @@ import { Public } from './auth/session.js';
 import { DbModule } from './db/db.module.js';
 import { FarmaciasModule } from './farmacias/farmacias.module.js';
 import { InventarioModule } from './inventario/inventario.module.js';
+import { PedidosModule } from './pedidos/pedidos.module.js';
 import { SupervisionModule } from './supervision/supervision.module.js';
 import { UsuariosModule } from './usuarios/usuarios.module.js';
 
@@ -19,7 +20,7 @@ class SaludController {
 }
 
 @Module({
-  imports: [DbModule, AuthModule, FarmaciasModule, UsuariosModule, InventarioModule, CajaModule, ConsultorioModule, SupervisionModule],
+  imports: [DbModule, AuthModule, FarmaciasModule, UsuariosModule, InventarioModule, PedidosModule, CajaModule, ConsultorioModule, SupervisionModule],
   controllers: [SaludController],
 })
 export class AppModule {}

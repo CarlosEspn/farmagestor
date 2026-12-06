@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ElegirProveedor } from "@/components/pedidos";
 import { SoloPara } from "@/components/permiso";
-import { Aviso, Boton, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
+import { Aviso, Boton, Campo, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
+import { api } from "@/lib/api";
 import { descargarPedidoExcel } from "@/lib/excel-pedido";
+import type { Pedido, Proveedor } from "@/lib/pedidos";
 import { descripcion, estadoExistencia, ubicacion } from "@/lib/productos";
 import { COBERTURAS, recomendar, type ProductoReabastecer, type Recomendacion } from "@/lib/recomendacion";
 import { fechaLarga, hoy } from "@/lib/suscripcion";
@@ -38,8 +42,9 @@ function coincide(p: ProductoReabastecer, busqueda: string) {
 }
 
 const cantidadValida = (c: string) => /^\d+$/.test(c) && Number(c) >= 1 && Number(c) <= 100000;
-const sugerida = (r: Recomendacion): Seleccion => ({
-  marcado: r.recomendado > 0,
+/** Lo que ya está en un pedido por llegar empieza sin marcar, para no pedirlo dos veces. */
+const sugerida = (r: Recomendacion, yaPedido = false): Seleccion => ({
+  marcado: r.recomendado > 0 && !yaPedido,
   cantidad: String(r.recomendado),
   tocado: false,
 });
@@ -58,6 +63,7 @@ function Reabastecer() {
   const [seleccion, setSeleccion] = useState<Record<string, Seleccion>>({});
   const [descargando, setDescargando] = useState(false);
   const [errorExcel, setErrorExcel] = useState("");
+  const [haciendoPedido, setHaciendoPedido] = useState(false);
   const casillaTodos = useRef<HTMLInputElement>(null);
 
   const recomendaciones = useMemo(
@@ -72,7 +78,7 @@ function Reabastecer() {
       Object.fromEntries(
         datos.map((p) => {
           const previa = actual[p.id];
-          return [p.id, previa?.tocado ? previa : sugerida(recomendaciones.get(p.id)!)];
+          return [p.id, previa?.tocado ? previa : sugerida(recomendaciones.get(p.id)!, !!p.pedido)];
         }),
       ),
     );
@@ -167,8 +173,9 @@ function Reabastecer() {
       {datos && datos.length > 0 && (
         <>
           <p className="no-imprimir max-w-[80ch] text-[15px] text-grafito">
-            Aquí salen los productos que llegaron a su mínimo o están por debajo. Marca lo que vas a pedir y ajusta la
-            cantidad; el Excel y la lista impresa solo llevan los marcados.
+            Aquí salen los productos que llegaron a su mínimo o están por debajo. Marca lo que vas a pedir, ajusta la
+            cantidad y da Hacer pedido para elegir el proveedor y mandárselo. El Excel y la lista impresa también solo
+            llevan los marcados.
           </p>
           <div className="no-imprimir flex flex-wrap items-center justify-between gap-4">
             <Entrada
@@ -232,7 +239,7 @@ function Reabastecer() {
                 {datos.map((p) => {
                   const estado = estadoExistencia(p.existencia, p.stockMinimo);
                   const r = recomendaciones.get(p.id)!;
-                  const sel = seleccion[p.id] ?? sugerida(r);
+                  const sel = seleccion[p.id] ?? sugerida(r, !!p.pedido);
                   const invalida = sel.marcado && !cantidadValida(sel.cantidad);
                   const oculto = !coincide(p, busqueda);
                   // Lo que la búsqueda oculta no se ve en pantalla, pero si está marcado sí sale al imprimir.
@@ -257,6 +264,14 @@ function Reabastecer() {
                         {p.codigoBarras && <span className="block text-[13px] text-grafito">{p.codigoBarras}</span>}
                         {ubicacion(p) && <span className="block text-[13px] text-tinta">{ubicacion(p)}</span>}
                         <span className="mt-1 block max-w-[46ch] text-[13px] leading-snug text-grafito">{r.nota}</span>
+                        {p.pedido && (
+                          <Link
+                            href={`/inventario/pedidos/${p.pedido.id}`}
+                            className="mt-1.5 inline-flex w-fit rounded-full bg-tinta-suave px-2.5 py-0.5 text-[13px] font-semibold text-tinta hover:underline print:hidden"
+                          >
+                            Ya pedido: {p.pedido.cantidad} en el pedido {p.pedido.folio} a {p.pedido.proveedor}
+                          </Link>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right">
                         <Etiqueta tono={estado.tono}>{p.existencia}</Etiqueta>
@@ -328,8 +343,20 @@ function Reabastecer() {
             </div>
           </Panel>
 
+          {haciendoPedido && puedeExportar && (
+            <HacerPedido
+              items={marcados.map((p) => ({ productoId: p.id, cantidad: Number(seleccion[p.id].cantidad) }))}
+              onCancelar={() => setHaciendoPedido(false)}
+            />
+          )}
+
           <div className="no-imprimir flex flex-wrap items-center gap-3">
-            <Boton onClick={descargar} disabled={!puedeExportar || descargando}>
+            {!haciendoPedido && (
+              <Boton onClick={() => setHaciendoPedido(true)} disabled={!puedeExportar}>
+                Hacer pedido
+              </Boton>
+            )}
+            <Boton variante="secundario" onClick={descargar} disabled={!puedeExportar || descargando}>
               {descargando ? "Creando Excel…" : "Descargar Excel"}
             </Boton>
             <Boton variante="secundario" onClick={() => window.print()} disabled={!puedeExportar}>
@@ -344,5 +371,55 @@ function Reabastecer() {
         </>
       )}
     </div>
+  );
+}
+
+/** Elegir el proveedor y guardar el pedido con lo marcado; luego se abre el pedido para mandarlo. */
+function HacerPedido({ items, onCancelar }: { items: { productoId: string; cantidad: number }[]; onCancelar: () => void }) {
+  const router = useRouter();
+  const { datos: proveedores, recargar } = useLista<Proveedor>("/proveedores");
+  const [proveedorId, setProveedorId] = useState("");
+  const [nota, setNota] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState("");
+  const piezas = items.reduce((s, i) => s + i.cantidad, 0);
+
+  async function guardar() {
+    setEnviando(true);
+    setError("");
+    try {
+      const p = await api<Pedido>("/pedidos", { method: "POST", body: { proveedorId, nota, items } });
+      router.push(`/inventario/pedidos/${p.id}?nuevo=1`);
+    } catch (e) {
+      setError(textoError(e, "No se pudo guardar el pedido"));
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Panel className="no-imprimir flex flex-col gap-4 p-5">
+      <div>
+        <p className="text-[17px] font-bold text-tinta">Hacer pedido</p>
+        <p className="text-[14px] text-grafito">
+          Van {items.length} {items.length === 1 ? "producto" : "productos"}, {piezas} {piezas === 1 ? "pieza" : "piezas"}. Después lo
+          puedes cambiar o agregarle más.
+        </p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <ElegirProveedor valor={proveedorId} onChange={setProveedorId} proveedores={proveedores} onNuevo={() => recargar()} />
+        <Campo etiqueta="Nota para el proveedor (opcional)">
+          <Entrada value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Entregar en la mañana, urgente…" />
+        </Campo>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Boton onClick={guardar} disabled={!proveedorId || enviando}>
+          {enviando ? "Guardando…" : "Guardar pedido"}
+        </Boton>
+        <Boton variante="secundario" onClick={onCancelar}>
+          Cancelar
+        </Boton>
+      </div>
+      <Aviso>{error}</Aviso>
+    </Panel>
   );
 }
