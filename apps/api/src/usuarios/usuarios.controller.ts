@@ -28,7 +28,7 @@ export class UsuariosController {
 
   private alcance(gerente: SessionUser): Alcance {
     if (!gerente.farmaciaId) throw new BadRequestException('Tu cuenta no tiene farmacia');
-    return { farmaciaId: gerente.farmaciaId, roles: ['CAJERO', 'DOCTOR'] };
+    return { farmaciaId: gerente.farmaciaId, roles: ['CAJERO', 'DOCTOR'], autor: gerente.id };
   }
 
   @Get()

@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Aviso, Boton, Campo, Entrada, Etiqueta, Selector } from "@/components/ui";
+import { Aviso, Boton, Campo, Entrada, Etiqueta, Panel, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
 import {
   corregirTemperatura,
   edad,
   errorSigno,
   formatoPresion,
+  instruccion,
   nombreSexo,
   numeroDe,
   SIGNOS,
@@ -23,8 +24,9 @@ import {
   type Sexo,
   type SignosVitales,
   type Similares,
+  type VersionReceta,
 } from "@/lib/consultorio";
-import { pesos } from "@/lib/dinero";
+import { fechaHora, pesos } from "@/lib/dinero";
 import { descripcion } from "@/lib/productos";
 import { hoy } from "@/lib/suscripcion";
 import { textoError } from "@/lib/use-mensaje";
@@ -952,4 +954,135 @@ export function errorReceta(r: Receta): string {
     if (!Number.isInteger(n) || n < 1 || n > 100) return `Revisa las cajas del medicamento ${i + 1} (de 1 a 100)`;
   }
   return "";
+}
+
+/** La nota de la consulta, solo para leer. `accion`: botón de la esquina (por ejemplo, Editar nota). */
+export function VistaNotaConsulta({
+  consulta,
+  accion,
+}: {
+  consulta: SignosVitales & { motivo: string; exploracion: string | null; diagnostico: string | null; notas: string | null };
+  accion?: ReactNode;
+}) {
+  const signos = [
+    ["Peso", consulta.pesoKg && `${Number(consulta.pesoKg)} kg`],
+    ["Talla", consulta.tallaCm && `${consulta.tallaCm} cm`],
+    ["IMC", imc(consulta.pesoKg, consulta.tallaCm)],
+    ["Temperatura", consulta.temperaturaC && `${Number(consulta.temperaturaC)} °C`],
+    ["Presión", consulta.presionArterial && `${consulta.presionArterial} mmHg`],
+    ["Frec. cardiaca", consulta.frecuenciaCardiaca && `${consulta.frecuenciaCardiaca} lpm`],
+    ["Frec. respiratoria", consulta.frecuenciaRespiratoria && `${consulta.frecuenciaRespiratoria} rpm`],
+    ["Oxigenación", consulta.saturacionOxigeno && `${consulta.saturacionOxigeno} %`],
+  ].filter(([, v]) => v) as [string, string][];
+
+  return (
+    <Panel className="p-5">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-[18px] font-bold text-tinta">Nota de la consulta</h2>
+        {accion}
+      </div>
+      <dl className="flex flex-col gap-4 text-[15px]">
+        <Dato titulo="Motivo">{consulta.motivo}</Dato>
+        {signos.length > 0 && (
+          <div>
+            <dt className="text-[13px] font-semibold text-grafito">Signos vitales</dt>
+            <dd className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              {signos.map(([t, v]) => (
+                <span key={t}>
+                  <span className="block text-[12px] text-grafito">{t}</span>
+                  <span className="font-semibold text-tinta">{v}</span>
+                </span>
+              ))}
+            </dd>
+          </div>
+        )}
+        <Dato titulo="Exploración física">{consulta.exploracion}</Dato>
+        <Dato titulo="Diagnóstico">{consulta.diagnostico}</Dato>
+        <Dato titulo="Plan y notas">{consulta.notas}</Dato>
+      </dl>
+    </Panel>
+  );
+}
+
+function Dato({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[13px] font-semibold text-grafito">{titulo}</dt>
+      <dd className="mt-0.5 whitespace-pre-line">{children || <span className="text-grafito">Sin anotar</span>}</dd>
+    </div>
+  );
+}
+
+export function ListaMedicamentos({
+  version,
+  productos = [],
+  alergias = null,
+  conExistencia = false,
+}: {
+  version: VersionReceta;
+  alergias?: string | null;
+  productos?: (Medicamento & { activo: boolean })[];
+  conExistencia?: boolean;
+}) {
+  return (
+    <>
+      <ol className="flex flex-col gap-3">
+        {version.items.map((item, i) => {
+          const p = productos.find((x) => x.id === item.productoId) ?? null;
+          const estado = estadoRecetado(p && p.activo ? p : null, item.cantidad);
+          const alergia = posibleAlergia(alergias, p ? nombreParaReceta(p) : item.medicamento);
+          return (
+            <li key={i} className="flex gap-3">
+              <span className="w-5 shrink-0 font-bold text-grafito">{i + 1}.</span>
+              <div className="min-w-0">
+                <p className="font-semibold text-tinta">
+                  {item.medicamento}{" "}
+                  <span className="font-normal text-grafito">
+                    ({item.cantidad} {item.cantidad === 1 ? "caja" : "cajas"})
+                  </span>
+                </p>
+                {instruccion(item) && <p className="text-[15px]">{instruccion(item)}</p>}
+                {item.indicaciones && <p className="text-[15px]">{item.indicaciones}</p>}
+                {alergia && <p className="text-[14px] font-semibold text-agotado">Revisa: alergia a {alergia}</p>}
+                {conExistencia && (
+                  <p className="mt-0.5">
+                    <Etiqueta tono={estado.tono}>{estado.texto}</Etiqueta>
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {version.indicaciones && (
+        <p className="mt-3 text-[15px] whitespace-pre-line">
+          <span className="font-semibold text-tinta">Indicaciones: </span>
+          {version.indicaciones}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function VersionesAnteriores({ versiones }: { versiones: VersionReceta[] }) {
+  return (
+    <Panel className="p-5">
+      <h2 className="text-[16px] font-bold text-tinta">Versiones anteriores</h2>
+      <p className="mb-3 text-[14px] text-grafito">Así estaba la receta antes de cada cambio. No se pueden borrar.</p>
+      <ul className="flex flex-col gap-2">
+        {versiones.map((v) => (
+          <li key={v.version}>
+            <details className="rounded-xl border border-linea">
+              <summary className="cursor-pointer px-3 py-2 text-[15px] font-semibold text-tinta">
+                Versión {v.version}, {fechaHora(v.creadoEn)}, {v.creadoPor}
+              </summary>
+              <div className="border-t border-linea px-3 py-3">
+                <ListaMedicamentos version={v} />
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
 }

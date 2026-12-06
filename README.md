@@ -12,6 +12,8 @@ Punto de venta, inventario y consultas para farmacias. Una sola app web donde ca
 - Caja (gerente y cajero): turno, cobro con lector de código de barras, ticket, ventas del día y corte.
 - Consultas (solo el doctor): pacientes con su expediente, nota de cada consulta con signos vitales, recetas con existencia al momento, similares y opciones más baratas, aviso de alergias, versiones al editar, receta impresa en media carta con código de barras y registro diario imprimible.
 - La caja surte la receta escaneando su código (o escribiendo el folio): pasa los medicamentos al carrito, llena los datos del médico para los antibióticos y avisa si ya se había surtido.
+- Supervisión (solo el gerente): por días y por empleado, ventas de cada cajero (con sus productos y quién canceló qué), cortes de caja con faltantes o sobrantes, consultas de cada doctor (completas, solo para ver) y un historial de todo lo que pasa, incluidos los productos que se quitan de una venta antes de cobrarla. El historial no se puede cambiar ni borrar: la base lo impide.
+- Modo claro y oscuro, a elegir en el menú (cada computadora recuerda el suyo).
 
 ## Requisitos
 

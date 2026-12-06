@@ -24,11 +24,12 @@ import {
   usuarios,
   ventas,
 } from '../db/schema.js';
+import { anotar, nombreProducto, pesos, piezasTexto, textoFormaPago } from '../bitacora/bitacora.js';
 import { versionLogo } from '../farmacias/farmacias.service.js';
 import { patronBusqueda } from '../inventario/inventario.service.js';
 import { caducadasPorProducto, descontarVenta, regresarVenta } from '../inventario/lotes.js';
 import { hoy, ZONA_HORARIA } from '../suscripcion/fechas.js';
-import type { AbrirTurnoDto, CancelarVentaDto, CerrarTurnoDto, VentaDto } from './caja.schemas.js';
+import type { AbrirTurnoDto, CancelarVentaDto, CerrarTurnoDto, QuitadosDto, VentaDto } from './caja.schemas.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
@@ -130,12 +131,20 @@ export class CajaService {
   }
 
   async abrirTurno(user: SessionUser, dto: AbrirTurnoDto) {
+    const farmaciaId = farmaciaDe(user);
     try {
-      const [turno] = await this.db
-        .insert(turnosCaja)
-        .values({ farmaciaId: farmaciaDe(user), usuarioId: user.id, fondoInicial: dto.fondoInicial.toFixed(2) })
-        .returning();
-      return this.resumenTurno(this.db, turno);
+      return await this.db.transaction(async (tx) => {
+        const [turno] = await tx
+          .insert(turnosCaja)
+          .values({ farmaciaId, usuarioId: user.id, fondoInicial: dto.fondoInicial.toFixed(2) })
+          .returning();
+        await anotar(tx, { id: user.id, farmaciaId }, {
+          tipo: 'TURNO_ABIERTO',
+          descripcion: `Abrió su turno de caja con ${pesos(dto.fondoInicial)} de fondo`,
+          monto: dto.fondoInicial,
+        });
+        return this.resumenTurno(tx, turno);
+      });
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException('Ya tienes un turno abierto');
       throw error;
@@ -158,6 +167,19 @@ export class CajaService {
         })
         .where(eq(turnosCaja.id, turno.id))
         .returning();
+      const diferencia = aCentavos(dto.efectivoContado) - aCentavos(resumen.efectivoEsperado);
+      await anotar(tx, { id: user.id, farmaciaId: turno.farmaciaId }, {
+        tipo: 'TURNO_CERRADO',
+        descripcion:
+          `Hizo el corte de caja: debía haber ${pesos(resumen.efectivoEsperado)} en efectivo y contó ${pesos(dto.efectivoContado)}` +
+          (diferencia === 0
+            ? ' (cuadró exacto)'
+            : diferencia < 0
+              ? ` (faltaron ${pesos(-diferencia / 100)})`
+              : ` (sobraron ${pesos(diferencia / 100)})`) +
+          (dto.nota ? `. Nota: ${dto.nota}` : ''),
+        monto: aPesos(diferencia),
+      });
       return {
         ...resumen,
         cerradoEn: cerrado.cerradoEn,
@@ -289,6 +311,14 @@ export class CajaService {
           usuarioId: user.id,
         });
       }
+
+      const piezas = renglones.reduce((n, r) => n + r.cantidad, 0);
+      await anotar(tx, { id: user.id, farmaciaId }, {
+        tipo: 'VENTA',
+        descripcion: `Cobró la venta ${folio} por ${pesos(aPesos(totalCentavos))} ${textoFormaPago(dto.formaPago)} (${piezasTexto(piezas)})`,
+        monto: aPesos(totalCentavos),
+        ventaId: venta.id,
+      });
 
       for (const { p, cantidad } of antibioticos) {
         await tx.insert(registroAntibioticos).values({
@@ -475,6 +505,38 @@ export class CajaService {
       .limit(5);
   }
 
+  /**
+   * Lo que se quitó de una venta antes de cobrarla (o una venta que se vació sin cobrar).
+   * Los nombres y precios se toman de la base, no de lo que mande la pantalla.
+   */
+  async anotarQuitados(user: SessionUser, dto: QuitadosDto) {
+    const farmaciaId = farmaciaDe(user);
+    const ids = [...new Set(dto.items.map((i) => i.productoId))];
+    const filas = await this.db
+      .select({ id: productos.id, nombre: productos.nombre, concentracion: productos.concentracion, presentacion: productos.presentacion, precio: productos.precio })
+      .from(productos)
+      .where(and(eq(productos.farmaciaId, farmaciaId), inArray(productos.id, ids)));
+    const renglones = dto.items
+      .map((i) => ({ ...i, p: filas.find((f) => f.id === i.productoId) }))
+      .filter((r): r is typeof r & { p: (typeof filas)[number] } => !!r.p);
+    if (renglones.length === 0) return { ok: true };
+    const centavos = renglones.reduce((s, r) => s + aCentavos(r.p.precio) * r.cantidad, 0);
+    const lista = renglones.map((r) => `${r.cantidad} de ${nombreProducto(r.p)}`).join(', ');
+    await anotar(this.db, { id: user.id, farmaciaId }, dto.motivo === 'VACIADA'
+      ? {
+          tipo: 'VENTA_VACIADA',
+          descripcion: `Vació una venta sin cobrarla (${pesos(aPesos(centavos))}): ${lista}`,
+          monto: aPesos(centavos),
+        }
+      : {
+          tipo: 'PRODUCTO_QUITADO',
+          descripcion: `Quitó ${lista} (${pesos(aPesos(centavos))}) de una venta antes de cobrarla`,
+          monto: aPesos(centavos),
+          productoId: renglones.length === 1 ? renglones[0].p.id : null,
+        });
+    return { ok: true };
+  }
+
   /** Solo el gerente cancela: la venta queda marcada y los productos regresan al inventario. */
   async cancelarVenta(user: SessionUser, ventaId: string, dto: CancelarVentaDto) {
     if (user.rol !== 'GERENTE') throw new ForbiddenException('Solo el gerente puede cancelar ventas');
@@ -494,6 +556,12 @@ export class CajaService {
         .where(eq(ventas.id, venta.id));
 
       await regresarVenta(tx, venta.id);
+      await anotar(tx, { id: user.id, farmaciaId }, {
+        tipo: 'VENTA_CANCELADA',
+        descripcion: `Canceló la venta ${venta.folio} de ${pesos(venta.total)}. Motivo: ${dto.motivo}`,
+        monto: venta.total,
+        ventaId: venta.id,
+      });
       const items = await tx.select().from(detalleVenta).where(eq(detalleVenta.ventaId, venta.id));
       for (const item of items) {
         const [actualizado] = await tx

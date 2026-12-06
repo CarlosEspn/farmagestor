@@ -2,6 +2,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
+import { anotar } from '../bitacora/bitacora.js';
 import { DB, type Database } from '../db/db.module.js';
 import { farmacias, usuarios } from '../db/schema.js';
 import { versionLogo } from '../farmacias/farmacias.service.js';
@@ -51,6 +52,9 @@ export class AuthService {
     }
 
     const token = await this.jwt.signAsync({ sub: row.id, rol: row.rol });
+    if (row.farmaciaId) {
+      await anotar(this.db, { id: row.id, farmaciaId: row.farmaciaId }, { tipo: 'SESION', descripcion: 'Entró a la app' });
+    }
     return {
       token,
       perfil: {

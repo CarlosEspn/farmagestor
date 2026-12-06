@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icono, type NombreIcono } from "@/components/iconos";
+import type { Evento, Resumen } from "@/components/supervision";
 import { api } from "@/lib/api";
 import type { Turno, VentaResumen } from "@/lib/caja";
 import type { ConsultaDelDia } from "@/lib/consultorio";
@@ -102,7 +103,92 @@ function InicioGerente() {
         texto={c?.activos === 1 ? "producto activo" : "productos activos"}
         accion="Ver el inventario"
       />
+
+      <EquipoHoy />
+      <LoUltimo />
     </div>
+  );
+}
+
+/** Cómo va cada quien hoy, para que el dueño no tenga que preguntar. */
+function EquipoHoy() {
+  const { datos } = useDatos<Resumen>("/supervision/resumen");
+  const personas = [
+    ...(datos?.cajeros ?? []).map((c) => ({
+      id: c.id,
+      nombre: c.nombre,
+      cifra: pesos(c.vendido),
+      detalle: `${c.ventas} ${c.ventas === 1 ? "venta" : "ventas"}${c.turnos.some((t) => !t.cerradoEn) ? ", en caja ahora" : ""}`,
+      alerta:
+        [
+          c.canceladas > 0 && `${c.canceladas} ${c.canceladas === 1 ? "cancelada" : "canceladas"}`,
+          c.quitados > 0 && `quitó productos ${c.quitados} ${c.quitados === 1 ? "vez" : "veces"}`,
+        ]
+          .filter(Boolean)
+          .join(", ") || null,
+    })),
+    ...(datos?.doctores ?? []).map((d) => ({
+      id: d.id,
+      nombre: d.nombre,
+      cifra: `${d.consultas} ${d.consultas === 1 ? "consulta" : "consultas"}`,
+      detalle: `${d.pacientes} ${d.pacientes === 1 ? "paciente" : "pacientes"}`,
+      alerta: null,
+    })),
+  ];
+  return (
+    <Tarjeta className="sm:col-span-2" titulo="Tu equipo hoy">
+      {datos === null ? (
+        <p className="text-[15px] text-grafito">Cargando…</p>
+      ) : personas.length === 0 ? (
+        <p className="text-[15px] text-grafito">Nadie ha vendido ni dado consultas hoy.</p>
+      ) : (
+        <ul className="divide-y divide-linea">
+          {personas.map((p) => (
+            <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block truncate text-[15px] font-semibold text-tinta">{p.nombre}</span>
+                <span className="block text-[13px] text-grafito">
+                  {p.detalle}
+                  {p.alerta && <span className="font-semibold text-agotado"> · {p.alerta}</span>}
+                </span>
+              </span>
+              <span className="shrink-0 text-[16px] font-bold text-tinta">{p.cifra}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link href="/supervision" className="mt-auto text-[15px] font-bold text-acento hover:underline">
+        Ver todo en Supervisión
+      </Link>
+    </Tarjeta>
+  );
+}
+
+function LoUltimo() {
+  const { datos } = useDatos<{ eventos: Evento[] }>("/supervision/historial");
+  const eventos = datos?.eventos.filter((e) => e.tipo !== "SESION").slice(0, 5);
+  return (
+    <Tarjeta className="sm:col-span-2" titulo="Lo último que pasó">
+      {!eventos ? (
+        <p className="text-[15px] text-grafito">Cargando…</p>
+      ) : eventos.length === 0 ? (
+        <p className="text-[15px] text-grafito">Todavía no pasa nada hoy.</p>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {eventos.map((e) => (
+            <li key={e.id} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 text-[14px]">
+              <span className="text-grafito">{hora(e.creadoEn)}</span>
+              <span className="min-w-0">
+                <b className="text-tinta">{e.usuario ?? "Alguien"}</b>: {e.descripcion}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link href="/supervision/historial" className="mt-auto text-[15px] font-bold text-acento hover:underline">
+        Ver el historial completo
+      </Link>
+    </Tarjeta>
   );
 }
 

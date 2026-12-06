@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, desc, eq, ilike, inArray, ne, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
+import { anotar } from '../bitacora/bitacora.js';
 import { farmaciaDe } from '../common/dinero.js';
 import { DB, type Database } from '../db/db.module.js';
 import {
@@ -103,11 +104,15 @@ export class ConsultorioService {
   }
 
   async crearPaciente(user: SessionUser, dto: CrearPacienteDto) {
-    const [paciente] = await this.db
-      .insert(pacientes)
-      .values({ ...dto, farmaciaId: farmaciaDe(user) })
-      .returning();
-    return paciente;
+    const farmaciaId = farmaciaDe(user);
+    return this.db.transaction(async (tx) => {
+      const [paciente] = await tx
+        .insert(pacientes)
+        .values({ ...dto, farmaciaId })
+        .returning();
+      await anotar(tx, { id: user.id, farmaciaId }, { tipo: 'PACIENTE_NUEVO', descripcion: `Registró al paciente ${paciente.nombre}` });
+      return paciente;
+    });
   }
 
   private async pacienteDe(user: SessionUser, id: string, tx: Tx | Database = this.db) {
@@ -141,9 +146,15 @@ export class ConsultorioService {
   }
 
   async actualizarPaciente(user: SessionUser, id: string, dto: ActualizarPacienteDto) {
-    await this.pacienteDe(user, id);
-    const [paciente] = await this.db.update(pacientes).set(dto).where(eq(pacientes.id, id)).returning();
-    return paciente;
+    const antes = await this.pacienteDe(user, id);
+    return this.db.transaction(async (tx) => {
+      const [paciente] = await tx.update(pacientes).set(dto).where(eq(pacientes.id, id)).returning();
+      await anotar(tx, { id: user.id, farmaciaId: paciente.farmaciaId }, {
+        tipo: 'PACIENTE_EDITADO',
+        descripcion: `Actualizó los datos del paciente ${antes.nombre}${antes.nombre !== paciente.nombre ? ` (ahora ${paciente.nombre})` : ''}`,
+      });
+      return paciente;
+    });
   }
 
   // ---------- Consultas ----------
@@ -183,7 +194,7 @@ export class ConsultorioService {
     const farmaciaId = farmaciaDe(user);
     const { receta, pesoKg, temperaturaC, ...resto } = dto;
     return this.db.transaction(async (tx) => {
-      await this.pacienteDe(user, dto.pacienteId, tx);
+      const paciente = await this.pacienteDe(user, dto.pacienteId, tx);
       const [consulta] = await tx
         .insert(consultas)
         .values({
@@ -194,6 +205,11 @@ export class ConsultorioService {
           temperaturaC: decimal(temperaturaC),
         })
         .returning({ id: consultas.id });
+      await anotar(tx, { id: user.id, farmaciaId }, {
+        tipo: 'CONSULTA',
+        descripcion: `Registró la consulta de ${paciente.nombre}`,
+        consultaId: consulta.id,
+      });
       if (receta) await this.guardarRecetaEn(tx, user, consulta.id, receta);
       return consulta;
     });
@@ -298,10 +314,18 @@ export class ConsultorioService {
     const consulta = await this.consultaDe(user, id);
     this.soloSuDoctor(user, consulta);
     const { pesoKg, temperaturaC, ...resto } = dto;
-    await this.db
-      .update(consultas)
-      .set({ ...resto, pesoKg: decimal(pesoKg), temperaturaC: decimal(temperaturaC) })
-      .where(eq(consultas.id, id));
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(consultas)
+        .set({ ...resto, pesoKg: decimal(pesoKg), temperaturaC: decimal(temperaturaC) })
+        .where(eq(consultas.id, id));
+      const [paciente] = await tx.select({ nombre: pacientes.nombre }).from(pacientes).where(eq(pacientes.id, consulta.pacienteId));
+      await anotar(tx, { id: user.id, farmaciaId: consulta.farmaciaId }, {
+        tipo: 'CONSULTA_EDITADA',
+        descripcion: `Cambió la nota de la consulta de ${paciente.nombre}`,
+        consultaId: consulta.id,
+      });
+    });
     return this.detalleConsulta(user, id);
   }
 
@@ -350,6 +374,11 @@ export class ConsultorioService {
       await tx
         .insert(recetaVersiones)
         .values({ recetaId: receta.id, version: 1, indicaciones: dto.indicaciones, items, creadoPor: user.id });
+      await anotar(tx, { id: user.id, farmaciaId }, {
+        tipo: 'RECETA',
+        descripcion: `Hizo la receta folio ${folio} para ${await this.nombrePaciente(tx, consultaId)}`,
+        consultaId,
+      });
       return;
     }
 
@@ -365,6 +394,20 @@ export class ConsultorioService {
       .insert(recetaVersiones)
       .values({ recetaId: existente.id, version, indicaciones: dto.indicaciones, items, creadoPor: user.id });
     await tx.update(recetas).set({ version, actualizadaEn: sql`now()` }).where(eq(recetas.id, existente.id));
+    await anotar(tx, { id: user.id, farmaciaId }, {
+      tipo: 'RECETA',
+      descripcion: `Cambió la receta folio ${existente.folio} de ${await this.nombrePaciente(tx, consultaId)} (versión ${version})`,
+      consultaId,
+    });
+  }
+
+  private async nombrePaciente(tx: Tx | Database, consultaId: string) {
+    const [fila] = await tx
+      .select({ nombre: pacientes.nombre })
+      .from(consultas)
+      .innerJoin(pacientes, eq(pacientes.id, consultas.pacienteId))
+      .where(eq(consultas.id, consultaId));
+    return fila?.nombre ?? 'un paciente';
   }
 
   // ---------- Inventario (solo para ver) ----------

@@ -54,9 +54,9 @@ export class FarmaciasController {
   ) {}
 
   /** El admin puede tocar a cualquier persona de la farmacia, incluidos los gerentes. */
-  private async alcance(farmaciaId: string): Promise<Alcance> {
+  private async alcance(farmaciaId: string, admin?: SessionUser): Promise<Alcance> {
     await this.farmacias.detalle(farmaciaId); // 404 si no existe
-    return { farmaciaId, roles: ROLES_FARMACIA };
+    return { farmaciaId, roles: ROLES_FARMACIA, autor: admin?.id ?? null };
   }
 
   @Get()
@@ -161,8 +161,9 @@ export class FarmaciasController {
   async crearUsuario(
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: crearUsuarioSchema }) dto: CrearUsuarioDto,
+    @CurrentUser() admin: SessionUser,
   ) {
-    return this.usuarios.crear(await this.alcance(id), dto);
+    return this.usuarios.crear(await this.alcance(id, admin), dto);
   }
 
   @Patch(':id/usuarios/:usuarioId')
@@ -170,8 +171,9 @@ export class FarmaciasController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
     @Body({ schema: actualizarUsuarioSchema }) dto: ActualizarUsuarioDto,
+    @CurrentUser() admin: SessionUser,
   ) {
-    return this.usuarios.actualizar(await this.alcance(id), usuarioId, dto);
+    return this.usuarios.actualizar(await this.alcance(id, admin), usuarioId, dto);
   }
 
   @Post(':id/usuarios/:usuarioId/password')
@@ -179,7 +181,8 @@ export class FarmaciasController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
     @Body({ schema: cambiarPasswordSchema }) dto: CambiarPasswordDto,
+    @CurrentUser() admin: SessionUser,
   ) {
-    return this.usuarios.cambiarPassword(await this.alcance(id), usuarioId, dto.password);
+    return this.usuarios.cambiarPassword(await this.alcance(id, admin), usuarioId, dto.password);
   }
 }

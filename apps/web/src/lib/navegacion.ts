@@ -8,6 +8,8 @@ export interface SubSeccion {
   href: string;
   nombre: string;
   contador?: ClaveContador;
+  /** Si solo la ven algunos roles de la sección. */
+  roles?: Rol[];
 }
 
 export interface Seccion {
@@ -44,7 +46,8 @@ export const SECCIONES: Seccion[] = [
     icono: "vender",
     roles: ["GERENTE", "CAJERO"],
     hijos: [
-      { href: "/caja/ventas", nombre: "Ventas de hoy" },
+      // El gerente ve las ventas de todos en Supervisión.
+      { href: "/caja/ventas", nombre: "Ventas de hoy", roles: ["CAJERO"] },
       { href: "/caja/corte", nombre: "Corte de caja" },
     ],
   },
@@ -79,6 +82,19 @@ export const SECCIONES: Seccion[] = [
     roles: ["DOCTOR"],
   },
   {
+    href: "/supervision",
+    nombre: "Supervisión",
+    descripcion: "Lo que hace cada cajero y cada doctor: ventas, cancelaciones, cortes, consultas e historial",
+    icono: "ojo",
+    roles: ["GERENTE"],
+    hijos: [
+      { href: "/supervision/ventas", nombre: "Ventas" },
+      { href: "/supervision/consultas", nombre: "Consultas" },
+      { href: "/supervision/cortes", nombre: "Cortes de caja" },
+      { href: "/supervision/historial", nombre: "Historial" },
+    ],
+  },
+  {
     href: "/equipo",
     nombre: "Equipo",
     descripcion: "Crea cuentas para tus cajeros y doctores",
@@ -87,7 +103,11 @@ export const SECCIONES: Seccion[] = [
   },
 ];
 
-export const seccionesDe = (rol: Rol) => SECCIONES.filter((s) => s.roles.includes(rol));
+export const seccionesDe = (rol: Rol) =>
+  SECCIONES.filter((s) => s.roles.includes(rol)).map((s) => ({
+    ...s,
+    hijos: s.hijos?.filter((h) => !h.roles || h.roles.includes(rol)),
+  }));
 
 /** Primera pantalla después de iniciar sesión. El admin entra directo a Farmacias. */
 export const pantallaInicial = (rol: Rol) => (rol === "ADMIN" ? "/farmacias" : "/inicio");

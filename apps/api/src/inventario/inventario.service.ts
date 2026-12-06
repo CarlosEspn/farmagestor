@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
+import { anotar, nombreProducto, pesos } from '../bitacora/bitacora.js';
 import { farmaciaDe } from '../common/dinero.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
 import { detalleVenta, lotes, movimientosInventario, productos, usuarios, ventas } from '../db/schema.js';
@@ -117,6 +118,11 @@ export class InventarioService {
             recibido: producto.existencia,
           });
         }
+        await anotar(tx, { id: user.id, farmaciaId }, {
+          tipo: 'PRODUCTO_NUEVO',
+          descripcion: `Dio de alta ${nombreProducto(producto)}${producto.existencia > 0 ? ` con ${producto.existencia} piezas` : ''}, a ${pesos(producto.precio)}`,
+          productoId: producto.id,
+        });
         if (producto.existencia > 0) {
           await tx.insert(movimientosInventario).values({
             farmaciaId,
@@ -139,13 +145,32 @@ export class InventarioService {
   async actualizar(user: SessionUser, id: string, dto: ActualizarProductoDto) {
     const { precio, ...resto } = dto;
     try {
-      const [producto] = await this.db
-        .update(productos)
-        .set({ ...resto, ...(precio !== undefined ? { precio: precio.toFixed(2) } : {}) })
-        .where(this.deSuFarmacia(user, id))
-        .returning();
-      if (!producto) throw new NotFoundException('No existe ese producto en tu farmacia');
-      return producto;
+      return await this.db.transaction(async (tx) => {
+        const [antes] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
+        if (!antes) throw new NotFoundException('No existe ese producto en tu farmacia');
+        const [producto] = await tx
+          .update(productos)
+          .set({ ...resto, ...(precio !== undefined ? { precio: precio.toFixed(2) } : {}) })
+          .where(eq(productos.id, id))
+          .returning();
+        const quien = { id: user.id, farmaciaId: producto.farmaciaId };
+        if (antes.activo !== producto.activo) {
+          await anotar(tx, quien, {
+            tipo: producto.activo ? 'PRODUCTO_ACTIVADO' : 'PRODUCTO_DESACTIVADO',
+            descripcion: `${producto.activo ? 'Volvió a activar' : 'Desactivó'} ${nombreProducto(producto)}`,
+            productoId: producto.id,
+          });
+        }
+        const cambios = cambiosProducto(antes, producto);
+        if (cambios.length > 0) {
+          await anotar(tx, quien, {
+            tipo: 'PRODUCTO_EDITADO',
+            descripcion: `Cambió ${nombreProducto(antes)}: ${cambios.join('; ')}`,
+            productoId: producto.id,
+          });
+        }
+        return producto;
+      });
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException(ERROR_CODIGO);
       throw error;
@@ -187,6 +212,11 @@ export class InventarioService {
         existenciaDespues: producto.existencia,
         motivo: nota,
         usuarioId: user.id,
+      });
+      await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
+        tipo: 'ENTRADA',
+        descripcion: `Dio entrada a ${dto.cantidad} de ${nombreProducto(producto)}${nota ? ` (${nota})` : ''}. Ahora hay ${producto.existencia}`,
+        productoId: producto.id,
       });
       return producto;
     });
@@ -249,6 +279,11 @@ export class InventarioService {
         existenciaDespues: producto.existencia,
         motivo: dto.motivo,
         usuarioId: user.id,
+      });
+      await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
+        tipo: 'AJUSTE',
+        descripcion: `Ajustó la existencia de ${nombreProducto(producto)} de ${actual.existencia} a ${producto.existencia}. Motivo: ${dto.motivo}`,
+        productoId: producto.id,
       });
       // Si faltaron piezas, los lotes no pueden quedar con más de lo que hay.
       if (diferencia < 0) await recortarLotes(tx, producto.id);
@@ -338,6 +373,11 @@ export class InventarioService {
         );
       }
       await this.sumarALote(tx, producto, dto.lote, finDeMes(dto.caducidad), dto.cantidad);
+      await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
+        tipo: 'CADUCIDAD_ANOTADA',
+        descripcion: `Anotó que ${dto.cantidad} de ${nombreProducto(producto)} caducan en ${mesImpreso(finDeMes(dto.caducidad))}${dto.lote ? ` (lote ${dto.lote})` : ''}`,
+        productoId: producto.id,
+      });
       return { ok: true };
     });
   }
@@ -373,6 +413,20 @@ export class InventarioService {
           ...(dto.existencia !== undefined ? { existencia: dto.existencia } : {}),
         })
         .where(eq(lotes.id, lote.id));
+      const cambios = [
+        dto.caducidad !== undefined && finDeMes(dto.caducidad) !== lote.caduca &&
+          `caducidad de ${mesImpreso(lote.caduca)} a ${mesImpreso(finDeMes(dto.caducidad))}`,
+        dto.lote !== undefined && (dto.lote ?? null) !== lote.numero && `número de lote de ${lote.numero ?? 'sin número'} a ${dto.lote ?? 'sin número'}`,
+        dto.existencia !== undefined && dto.existencia !== lote.existencia && `piezas de ${lote.existencia} a ${dto.existencia}`,
+      ].filter(Boolean);
+      if (cambios.length > 0) {
+        const [producto] = await tx.select().from(productos).where(eq(productos.id, lote.productoId));
+        await anotar(tx, { id: user.id, farmaciaId: lote.farmaciaId }, {
+          tipo: 'LOTE_CORREGIDO',
+          descripcion: `Corrigió un lote de ${nombreProducto(producto)}: ${cambios.join('; ')}`,
+          productoId: lote.productoId,
+        });
+      }
       return { ok: true };
     });
   }
@@ -399,6 +453,11 @@ export class InventarioService {
         existenciaDespues: producto.existencia,
         motivo: `${dto.motivo} (${detalle})`,
         usuarioId: user.id,
+      });
+      await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
+        tipo: 'BAJA',
+        descripcion: `Sacó ${dto.cantidad} de ${nombreProducto(producto)} del inventario (${detalle}). Motivo: ${dto.motivo}`,
+        productoId: producto.id,
       });
       return producto;
     });
@@ -461,4 +520,31 @@ export class InventarioService {
   private deSuFarmacia(user: SessionUser, id: string) {
     return and(eq(productos.id, id), eq(productos.farmaciaId, farmaciaDe(user)));
   }
+}
+
+type FilaProducto = typeof productos.$inferSelect;
+
+const lugar = (p: Pick<FilaProducto, 'estante' | 'nivel' | 'espacio'>) =>
+  [p.estante && `estante ${p.estante}`, p.nivel && `nivel ${p.nivel}`, p.espacio && `espacio ${p.espacio}`]
+    .filter(Boolean)
+    .join(', ') || 'sin ubicación';
+
+/** "precio de $45.00 a $48.00", "mínimo de 5 a 8"… para el historial. */
+function cambiosProducto(antes: FilaProducto, despues: FilaProducto): string[] {
+  const texto = (campo: string, a: string | null, d: string | null) =>
+    (a ?? '') !== (d ?? '') ? `${campo} de "${a || 'vacío'}" a "${d || 'vacío'}"` : null;
+  const cambios = [
+    texto('nombre', antes.nombre, despues.nombre),
+    texto('sustancia', antes.sustanciaActiva, despues.sustanciaActiva),
+    texto('concentración', antes.concentracion, despues.concentracion),
+    texto('presentación', antes.presentacion, despues.presentacion),
+    texto('categoría', antes.categoria, despues.categoria),
+    texto('código de barras', antes.codigoBarras, despues.codigoBarras),
+    Number(antes.precio) !== Number(despues.precio) && `precio de ${pesos(antes.precio)} a ${pesos(despues.precio)}`,
+    antes.stockMinimo !== despues.stockMinimo && `mínimo de ${antes.stockMinimo} a ${despues.stockMinimo}`,
+    antes.esAntibiotico !== despues.esAntibiotico && (despues.esAntibiotico ? 'ahora es antibiótico' : 'ya no es antibiótico'),
+    antes.requiereReceta !== despues.requiereReceta && (despues.requiereReceta ? 'ahora pide receta' : 'ya no pide receta'),
+    lugar(antes) !== lugar(despues) && `ubicación de ${lugar(antes)} a ${lugar(despues)}`,
+  ];
+  return cambios.filter((c): c is string => !!c);
 }

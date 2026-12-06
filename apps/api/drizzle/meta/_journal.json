@@ -50,6 +50,13 @@
       "when": 1796426263944,
       "tag": "0006_caducidades_y_ubicacion",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796523217200,
+      "tag": "0007_historial",
+      "breakpoints": true
     }
   ]
 }

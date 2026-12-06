@@ -51,3 +51,18 @@ export const cancelarVentaSchema = z.object({
   motivo: z.string().trim().min(3, 'Escribe el motivo de la cancelación').max(300),
 });
 export type CancelarVentaDto = z.infer<typeof cancelarVentaSchema>;
+
+/** Lo que el cajero quitó de una venta antes de cobrarla, para el historial del gerente. */
+export const quitadosSchema = z.object({
+  motivo: z.enum(['QUITADO', 'VACIADA']),
+  items: z
+    .array(
+      z.object({
+        productoId: z.uuid('Producto no válido'),
+        cantidad: z.number().int().min(1).max(10_000),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+export type QuitadosDto = z.infer<typeof quitadosSchema>;

@@ -21,7 +21,10 @@ export type NombreIcono =
   | "pacientes"
   | "reloj"
   | "menu"
-  | "cerrar";
+  | "cerrar"
+  | "ojo"
+  | "historial"
+  | "alerta";
 
 const trazos: Record<NombreIcono, React.ReactNode> = {
   inicio: (
@@ -122,6 +125,24 @@ const trazos: Record<NombreIcono, React.ReactNode> = {
   ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   cerrar: <path d="M6 6l12 12M18 6L6 18" />,
+  ojo: (
+    <>
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  historial: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5M12 7v5l3 2" />
+    </>
+  ),
+  alerta: (
+    <>
+      <path d="M12 3l10 18H2z" />
+      <path d="M12 10v4M12 17.5v.5" />
+    </>
+  ),
 };
 
 export function Icono({ nombre, tamano = 20, ...props }: { nombre: NombreIcono; tamano?: number } & SVGProps<SVGSVGElement>) {

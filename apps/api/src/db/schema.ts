@@ -436,3 +436,32 @@ export const consumosLote = pgTable(
   },
   (t) => [index('consumos_lote_venta_idx').on(t.ventaId)],
 );
+
+// ---------- Historial de todo lo que pasa ----------
+
+/**
+ * Lo que hace cada quien en su farmacia: ventas, cancelaciones, productos que se quitan antes de cobrar,
+ * inventario, consultas y cambios al equipo. Solo se agrega: la base no deja editar ni borrar renglones.
+ */
+export const bitacora = pgTable(
+  'bitacora',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacias.id),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id),
+    tipo: text('tipo').notNull(),
+    descripcion: text('descripcion').notNull(),
+    // Dinero involucrado, si hubo (venta, cancelación, lo que se quitó de una venta).
+    monto: numeric('monto', { precision: 10, scale: 2 }),
+    ventaId: uuid('venta_id'),
+    consultaId: uuid('consulta_id'),
+    productoId: uuid('producto_id'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('bitacora_farmacia_idx').on(t.farmaciaId, t.creadoEn),
+    index('bitacora_usuario_idx').on(t.usuarioId, t.creadoEn),
+  ],
+);

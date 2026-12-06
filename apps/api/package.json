@@ -13,7 +13,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node scripts/seed.mjs",
     "db:studio": "drizzle-kit studio",
-    "test": "nest build && node --test test/api.test.mjs test/caja.test.mjs test/consultorio.test.mjs test/caducidades.test.mjs"
+    "test": "nest build && node --test test/api.test.mjs test/caja.test.mjs test/consultorio.test.mjs test/caducidades.test.mjs test/supervision.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

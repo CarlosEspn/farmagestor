@@ -4,10 +4,12 @@ import {
   abrirTurnoSchema,
   cancelarVentaSchema,
   cerrarTurnoSchema,
+  quitadosSchema,
   ventaSchema,
   type AbrirTurnoDto,
   type CancelarVentaDto,
   type CerrarTurnoDto,
+  type QuitadosDto,
   type VentaDto,
 } from './caja.schemas.js';
 import { CajaService } from './caja.service.js';
@@ -46,6 +48,12 @@ export class CajaController {
   @Get('ventas')
   ventas(@CurrentUser() user: SessionUser, @Query('dia') dia?: string) {
     return this.caja.listarVentas(user, dia);
+  }
+
+  /** Productos que se quitaron de una venta antes de cobrar (queda en el historial del gerente). */
+  @Post('quitados')
+  quitados(@CurrentUser() user: SessionUser, @Body({ schema: quitadosSchema }) dto: QuitadosDto) {
+    return this.caja.anotarQuitados(user, dto);
   }
 
   @Get('mas-vendidos')

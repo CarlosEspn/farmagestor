@@ -78,7 +78,7 @@ function Estructura({ children }: { children: React.ReactNode }) {
 
           <div
             id="menu-principal"
-            className={`${menuAbierto ? "flex" : "hidden"} max-h-[calc(100vh-110px)] flex-col overflow-y-auto pt-3 md:flex md:max-h-none md:flex-1 md:pt-0`}
+            className={`${menuAbierto ? "flex" : "hidden"} max-h-[calc(100vh-110px)] flex-col overflow-y-auto pt-3 md:flex md:max-h-none md:min-h-0 md:flex-1 md:pt-0`}
           >
             <nav aria-label="Menú principal" className="flex-1">
               <ul className="flex flex-col gap-1">

@@ -129,6 +129,10 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [cobrada, setCobrada] = useState<Ticket | null>(null);
+  const cobradaRef = useRef<Ticket | null>(null);
+  cobradaRef.current = cobrada;
+  // Cantidad que tenía un renglón al empezar a escribirla, para saber si al final la bajaron.
+  const cantidadAlEscribir = useRef<{ id: string; cantidad: number } | null>(null);
 
   const totalC = carrito.reduce((s, r) => s + aCentavos(r.producto.precio) * r.cantidad, 0);
   const piezas = carrito.reduce((s, r) => s + r.cantidad, 0);
@@ -293,6 +297,38 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     enfocarBuscador();
   }
 
+  /**
+   * Lo que se quita de una venta sin cobrarla queda en el historial del gerente.
+   * Al cerrar la pestaña se usa sendBeacon, que alcanza a enviarse aunque la página ya se esté yendo.
+   */
+  function avisarQuitados(motivo: "QUITADO" | "VACIADA", renglones: { productoId: string; cantidad: number }[], alSalir = false) {
+    const items = renglones.filter((r) => r.cantidad > 0);
+    if (items.length === 0) return;
+    const body = { motivo, items };
+    if (alSalir && navigator.sendBeacon) {
+      navigator.sendBeacon("/api/caja/quitados", new Blob([JSON.stringify(body)], { type: "application/json" }));
+      return;
+    }
+    api("/caja/quitados", { method: "POST", body }).catch(() => {});
+  }
+
+  // Si salen de la caja (otra pantalla o cerrar la pestaña) con una venta sin cobrar, también queda anotado.
+  useEffect(() => {
+    const pendientes = () =>
+      cobradaRef.current ? [] : carritoRef.current.map((r) => ({ productoId: r.producto.id, cantidad: r.cantidad }));
+    const alCerrar = () => {
+      avisarQuitados("VACIADA", pendientes(), true);
+      carritoRef.current = [];
+    };
+    window.addEventListener("pagehide", alCerrar);
+    return () => {
+      window.removeEventListener("pagehide", alCerrar);
+      avisarQuitados("VACIADA", pendientes());
+    };
+    // Solo al entrar y salir de la caja.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function cambiarCantidad(id: string, cantidad: number) {
     cambiarCarrito((actual) =>
       actual.map((r) =>
@@ -302,8 +338,35 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   }
 
   function quitar(id: string) {
+    const renglon = carritoRef.current.find((r) => r.producto.id === id);
+    if (renglon) avisarQuitados("QUITADO", [{ productoId: id, cantidad: renglon.cantidad }]);
     cambiarCarrito((actual) => actual.filter((r) => r.producto.id !== id));
     enfocarBuscador();
+  }
+
+  function unaMenos(id: string) {
+    const renglon = carritoRef.current.find((r) => r.producto.id === id);
+    if (!renglon || renglon.cantidad <= 1) return;
+    avisarQuitados("QUITADO", [{ productoId: id, cantidad: 1 }]);
+    cambiarCantidad(id, renglon.cantidad - 1);
+  }
+
+  /** Si escribieron una cantidad menor a la que había, se anota la diferencia. */
+  function terminarDeEscribir(id: string) {
+    const antes = cantidadAlEscribir.current;
+    cantidadAlEscribir.current = null;
+    const ahora = carritoRef.current.find((r) => r.producto.id === id)?.cantidad;
+    if (antes && antes.id === id && ahora !== undefined && ahora < antes.cantidad) {
+      avisarQuitados("QUITADO", [{ productoId: id, cantidad: antes.cantidad - ahora }]);
+    }
+  }
+
+  function vaciarVenta() {
+    avisarQuitados(
+      "VACIADA",
+      carritoRef.current.map((r) => ({ productoId: r.producto.id, cantidad: r.cantidad })),
+    );
+    nuevaVenta();
   }
 
   async function cobrar() {
@@ -532,7 +595,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                       )}
                     </div>
                     <div className="flex items-center gap-1">
-                      <BotonCantidad etiqueta="Una menos" onClick={() => cambiarCantidad(p.id, cantidad - 1)} disabled={cantidad <= 1}>
+                      <BotonCantidad etiqueta="Una menos" onClick={() => unaMenos(p.id)} disabled={cantidad <= 1}>
                         −
                       </BotonCantidad>
                       <input
@@ -541,6 +604,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                         max={vendibles(p)}
                         value={cantidad}
                         onChange={(e) => cambiarCantidad(p.id, Number(e.target.value))}
+                        onFocus={() => (cantidadAlEscribir.current = { id: p.id, cantidad })}
+                        onBlur={() => terminarDeEscribir(p.id)}
                         aria-label={`Cantidad de ${p.nombre}`}
                         className="h-10 w-14 rounded-xl border border-linea bg-superficie text-center text-[16px] font-semibold text-texto"
                       />
@@ -679,7 +744,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           {carrito.length > 0 && (
             <button
               type="button"
-              onClick={() => nuevaVenta()}
+              onClick={vaciarVenta}
               className="self-center text-[14px] text-grafito underline underline-offset-4 hover:text-agotado"
             >
               Vaciar venta
