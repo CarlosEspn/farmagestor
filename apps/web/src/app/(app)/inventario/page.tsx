@@ -60,14 +60,35 @@ function Inventario() {
   }, [texto]);
 
   const ruta = `/productos?filtro=${filtro}${buscar ? `&buscar=${encodeURIComponent(buscar)}` : ""}`;
-  const { datos: todos, error, recargar } = useLista<Producto>(ruta);
+  const { datos: delServidor, error, recargar } = useLista<Producto>(ruta);
+
+  // Lo que se vuelve a activar desde "Desactivados" se queda a la vista (marcado) hasta cambiar de pestaña
+  // o recargar la página, por si fue un error y hay que desactivarlo otra vez.
+  const [reactivados, setReactivados] = useState<Producto[]>([]);
+  useEffect(() => setReactivados([]), [filtro, buscar]);
+  function alCambiarActivo(p: Producto) {
+    if (filtro !== "inactivos") return;
+    setReactivados((r) => {
+      const sin = r.filter((x) => x.id !== p.id);
+      if (!p.activo) return sin;
+      const antes = delServidor?.find((x) => x.id === p.id) ?? r.find((x) => x.id === p.id);
+      return [...sin, { ...(antes ?? p), ...p }];
+    });
+  }
+  const todos =
+    delServidor && reactivados.length > 0
+      ? [...delServidor.filter((p) => !reactivados.some((r) => r.id === p.id)), ...reactivados].sort((a, b) =>
+          a.nombre.localeCompare(b.nombre, "es"),
+        )
+      : delServidor;
+
   const [estante, setEstante] = useState("");
   // Estantes que hay en la lista, para filtrar por uno ("todo lo del estante 3").
   const estantes = [...new Set((todos ?? []).map((p) => p.estante).filter((e): e is string => !!e))].sort((a, b) =>
     a.localeCompare(b, "es", { numeric: true }),
   );
   const datos = todos && estante ? todos.filter((p) => (estante === "-" ? !p.estante : p.estante === estante)) : todos;
-  const contadores = useContadores(todos);
+  const contadores = useContadores(delServidor);
 
   return (
     <>
@@ -175,7 +196,13 @@ function Inventario() {
           </div>
           <ul className="divide-y divide-linea">
             {datos.map((p) => (
-              <FilaProducto key={p.id} producto={p} onCambio={recargar} />
+              <FilaProducto
+                key={p.id}
+                producto={p}
+                onCambio={recargar}
+                onActivo={alCambiarActivo}
+                reactivado={reactivados.some((r) => r.id === p.id)}
+              />
             ))}
           </ul>
         </Panel>
@@ -184,8 +211,31 @@ function Inventario() {
   );
 }
 
-function FilaProducto({ producto: p, onCambio }: { producto: Producto; onCambio: () => Promise<void> }) {
+function FilaProducto({
+  producto: p,
+  onCambio,
+  onActivo,
+  reactivado,
+}: {
+  producto: Producto;
+  onCambio: () => Promise<void>;
+  onActivo: (p: Producto) => void;
+  reactivado: boolean;
+}) {
   const [abierto, setAbierto] = useState(false);
+  const [errorDeshacer, setErrorDeshacer] = useState("");
+
+  async function desactivarOtraVez() {
+    setErrorDeshacer("");
+    try {
+      const cambiado = await api<Producto>(`/productos/${p.id}`, { method: "PATCH", body: { activo: false } });
+      // Primero se recarga (ya trae el producto como desactivado) y luego se quita la marca: así el renglón no parpadea.
+      await onCambio();
+      onActivo(cambiado);
+    } catch (err) {
+      setErrorDeshacer(textoError(err, "No se pudo desactivar"));
+    }
+  }
   const estado = estadoExistencia(p.existencia, p.stockMinimo);
   const detalle = [p.sustanciaActiva, p.concentracion, p.presentacion].filter(Boolean).join(", ");
   const donde = ubicacion(p);
@@ -234,12 +284,35 @@ function FilaProducto({ producto: p, onCambio }: { producto: Producto; onCambio:
           {abierto ? "Cerrar" : "Abrir"}
         </Boton>
       </div>
-      {abierto && <Administrar producto={p} onCambio={onCambio} />}
+      {reactivado && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-existe/25 bg-existe/8 px-5 py-3">
+          <p className="text-[14px] font-semibold text-existe">
+            Lo volviste a activar: ya sale en la caja y en Todos. Se quita de esta lista cuando cambies de pestaña.
+          </p>
+          <button
+            type="button"
+            onClick={desactivarOtraVez}
+            className="text-[14px] font-semibold text-tinta underline underline-offset-4 hover:text-agotado"
+          >
+            ¿Fue un error? Desactivarlo otra vez
+          </button>
+          {errorDeshacer && <p className="w-full text-[14px] text-agotado">{errorDeshacer}</p>}
+        </div>
+      )}
+      {abierto && <Administrar producto={p} onCambio={onCambio} onActivo={onActivo} />}
     </li>
   );
 }
 
-function Administrar({ producto: p, onCambio }: { producto: Producto; onCambio: () => Promise<void> }) {
+function Administrar({
+  producto: p,
+  onCambio,
+  onActivo,
+}: {
+  producto: Producto;
+  onCambio: () => Promise<void>;
+  onActivo: (p: Producto) => void;
+}) {
   const [seccion, setSeccion] = useState<"entrada" | "lotes" | "editar" | "ajuste" | "historial">("entrada");
   const secciones = [
     { valor: "entrada", nombre: "Llegó mercancía" },
@@ -269,7 +342,7 @@ function Administrar({ producto: p, onCambio }: { producto: Producto; onCambio: 
       {seccion === "lotes" && <Lotes producto={p} onCambio={onCambio} />}
       {seccion === "ajuste" && <Ajuste producto={p} onCambio={onCambio} />}
       {seccion === "editar" && (
-        <FormularioProducto producto={p} onGuardado={() => onCambio()} titulo="Editar datos" />
+        <FormularioProducto producto={p} onGuardado={() => onCambio()} onActivo={onActivo} titulo="Editar datos" />
       )}
       {seccion === "historial" && <Historial producto={p} />}
     </div>
@@ -726,11 +799,14 @@ function FormularioProducto({
   titulo,
   onCancelar,
   onGuardado,
+  onActivo,
 }: {
   producto?: Producto;
   titulo: string;
   onCancelar?: () => void;
   onGuardado: (p: Producto) => Promise<void> | void;
+  /** Avisa que se activó o desactivó (para dejarlo a la vista en Desactivados). */
+  onActivo?: (p: Producto) => void;
 }) {
   const inicial = {
     nombre: producto?.nombre ?? "",
@@ -797,7 +873,18 @@ function FormularioProducto({
     if (!producto) return;
     try {
       const p = await api<Producto>(`/productos/${producto.id}`, { method: "PATCH", body: { activo: !producto.activo } });
-      await onGuardado(p);
+      // Al activarlo se marca antes de recargar y al desactivarlo después, para que el renglón no desaparezca un momento.
+      if (p.activo) {
+        onActivo?.(p);
+        await onGuardado(p);
+      } else {
+        await onGuardado(p);
+        onActivo?.(p);
+      }
+      setMensaje({
+        tipo: "ok",
+        texto: p.activo ? "Volvió a estar activo: ya sale en la caja." : "Quedó desactivado: ya no sale en la caja.",
+      });
     } catch (err) {
       setMensaje({ tipo: "error", texto: textoError(err, "No se pudo cambiar") });
     }
