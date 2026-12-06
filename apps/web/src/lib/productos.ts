@@ -7,6 +7,8 @@ export interface Producto {
   categoria: string | null;
   codigoBarras: string | null;
   precio: string;
+  /** Lo que le cuesta a la farmacia cada pieza (promedio). Solo llega al gerente. */
+  costo: string | null;
   existencia: number;
   stockMinimo: number;
   requiereReceta: boolean;
@@ -77,4 +79,22 @@ export interface Contadores {
   caducados: number;
   piezasCaducadas: number;
   porCaducar: number;
+  /** Productos activos sin costo anotado. */
+  sinCosto: number;
+}
+
+/** Cuánto se gana por pieza y qué parte del precio es. null si falta el costo o el precio. */
+export function gananciaPieza(costo: string | number | null | undefined, precio: string | number | null | undefined) {
+  if (costo === null || costo === undefined || costo === "" || precio === null || precio === undefined || precio === "") return null;
+  const c = Math.round(Number(costo) * 100);
+  const p = Math.round(Number(precio) * 100);
+  if (!Number.isFinite(c) || !Number.isFinite(p) || p <= 0) return null;
+  return { ganancia: (p - c) / 100, margen: Math.round(((p - c) / p) * 1000) / 10 };
+}
+
+/** Igual que en el servidor: lo que valía lo que había más lo que llegó, entre todas las piezas. */
+export function costoPromedio(costoActual: string | null, existencia: number, cantidad: number, costoCompra: number) {
+  if (costoActual === null || existencia <= 0) return costoCompra;
+  const centavos = Math.round(Number(costoActual) * 100) * existencia + Math.round(costoCompra * 100) * cantidad;
+  return Math.round(centavos / (existencia + cantidad)) / 100;
 }

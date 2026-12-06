@@ -122,6 +122,8 @@ export const productos = pgTable(
     categoria: text('categoria'),
     codigoBarras: text('codigo_barras'),
     precio: numeric('precio', { precision: 10, scale: 2 }).notNull(),
+    // Lo que le cuesta a la farmacia cada pieza: el promedio de lo que se ha pagado. Solo lo ve el gerente.
+    costo: numeric('costo', { precision: 10, scale: 2 }),
     existencia: integer('existencia').notNull().default(0),
     stockMinimo: integer('stock_minimo').notNull().default(5),
     requiereReceta: boolean('requiere_receta').notNull().default(false),
@@ -144,6 +146,7 @@ export const productos = pgTable(
       .on(t.farmaciaId, t.codigoBarras)
       .where(sql`${t.codigoBarras} is not null`),
     check('productos_existencia_no_negativa', sql`${t.existencia} >= 0`),
+    check('productos_costo_no_negativo', sql`${t.costo} is null or ${t.costo} >= 0`),
   ],
 );
 
@@ -164,6 +167,8 @@ export const movimientosInventario = pgTable(
     tipo: tipoMovimientoEnum('tipo').notNull(),
     cantidad: integer('cantidad').notNull(), // positiva entra, negativa sale
     existenciaDespues: integer('existencia_despues').notNull(),
+    // Lo que se pagó por cada pieza (en el alta y en las entradas de mercancía, si se anotó).
+    costoUnitario: numeric('costo_unitario', { precision: 10, scale: 2 }),
     motivo: text('motivo'),
     ventaId: uuid('venta_id'),
     usuarioId: uuid('usuario_id').references(() => usuarios.id),
@@ -248,6 +253,8 @@ export const detalleVenta = pgTable(
     cantidad: integer('cantidad').notNull(),
     precioUnitario: numeric('precio_unitario', { precision: 10, scale: 2 }).notNull(),
     subtotal: numeric('subtotal', { precision: 10, scale: 2 }).notNull(),
+    // Costo de la pieza al venderla, para la ganancia. Vacío si el producto todavía no tenía costo.
+    costoUnitario: numeric('costo_unitario', { precision: 10, scale: 2 }),
   },
   (t) => [index('detalle_venta_idx').on(t.ventaId)],
 );

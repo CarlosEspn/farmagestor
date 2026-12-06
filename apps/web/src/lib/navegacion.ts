@@ -85,10 +85,11 @@ export const SECCIONES: Seccion[] = [
   {
     href: "/supervision",
     nombre: "Supervisión",
-    descripcion: "Lo que hace cada cajero y cada doctor: ventas, cancelaciones, cortes, consultas e historial",
+    descripcion: "Lo que hace cada cajero y cada doctor: ventas, ganancias, cancelaciones, cortes, consultas e historial",
     icono: "ojo",
     roles: ["GERENTE"],
     hijos: [
+      { href: "/supervision/ganancias", nombre: "Ganancias" },
       { href: "/supervision/ventas", nombre: "Ventas" },
       { href: "/supervision/consultas", nombre: "Consultas" },
       { href: "/supervision/cortes", nombre: "Cortes de caja" },

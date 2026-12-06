@@ -6,7 +6,7 @@ import { claseOpcion, Contador } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Contadores } from "@/lib/productos";
 
-export type Filtro = "activos" | "reabastecer" | "inactivos";
+export type Filtro = "activos" | "reabastecer" | "inactivos" | "sincosto";
 export type Pestana = Filtro | "caducidades";
 
 /** Cuántos productos hay en cada pestaña. Se vuelve a pedir cuando cambia `recargar`. */
@@ -21,7 +21,7 @@ export function useContadores(recargar: unknown) {
 }
 
 /**
- * Todos / Por reabastecer / Por caducar / Desactivados.
+ * Todos / Por reabastecer / Por caducar / Desactivados / Sin costo (si hay).
  * En la pantalla de Inventario las tres de productos solo filtran la lista (onFiltro);
  * Por caducar abre su propia pantalla. Fuera de Inventario todas son enlaces.
  */
@@ -40,6 +40,10 @@ export function PestanasInventario({
     { valor: "reabastecer", nombre: "Por reabastecer", n: c?.reabastecer, tono: c?.reabastecer ? "alerta" : "neutro" },
     { valor: "caducidades", nombre: "Por caducar", n: caducidades, tono: c?.caducados ? "peligro" : caducidades ? "alerta" : "neutro" },
     { valor: "inactivos", nombre: "Desactivados", n: c?.inactivos },
+    // Solo aparece si hay productos sin costo (o si ya se está viendo).
+    ...(c?.sinCosto || actual === "sincosto"
+      ? [{ valor: "sincosto" as const, nombre: "Sin costo", n: c?.sinCosto, tono: "alerta" as const }]
+      : []),
   ];
 
   return (

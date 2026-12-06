@@ -19,9 +19,11 @@ import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } f
 import { api } from "@/lib/api";
 import { fechaHora, pesos } from "@/lib/dinero";
 import {
+  costoPromedio,
   descripcion,
   estadoCaducidad,
   estadoExistencia,
+  gananciaPieza,
   limiteMeses,
   ubicacion,
   type Producto,
@@ -46,7 +48,7 @@ function Inventario() {
   // Si llegan con ?filtro=reabastecer (desde otra pantalla), abre esa pestaña.
   useEffect(() => {
     const f = new URLSearchParams(window.location.search).get("filtro");
-    if (f === "reabastecer" || f === "inactivos") setFiltro(f);
+    if (f === "reabastecer" || f === "inactivos" || f === "sincosto") setFiltro(f);
   }, []);
   const [texto, setTexto] = useState("");
   const [buscar, setBuscar] = useState("");
@@ -180,7 +182,9 @@ function Inventario() {
               ? "Nada por reabastecer: todo está arriba de su mínimo."
               : filtro === "inactivos"
                 ? "No hay productos desactivados."
-                : "Todavía no hay productos. Agrega el primero con Nuevo producto."}
+                : filtro === "sincosto"
+                  ? "Todos tus productos ya tienen costo."
+                  : "Todavía no hay productos. Agrega el primero con Nuevo producto."}
         </Panel>
       )}
 
@@ -265,7 +269,14 @@ function FilaProducto({
           </div>
         </div>
         <span className="text-[14px] text-grafito">{p.codigoBarras ?? "Sin código"}</span>
-        <span className="text-[15px] md:text-right">{pesos(p.precio)}</span>
+        <div className="md:text-right">
+          <p className="text-[15px]">{pesos(p.precio)}</p>
+          {p.costo === null ? (
+            <p className="text-[13px] font-semibold text-alerta">Sin costo</p>
+          ) : (
+            <p className="text-[13px] text-grafito">Cuesta {pesos(p.costo)}</p>
+          )}
+        </div>
         <div>
           <p className="flex items-baseline gap-2">
             <span className="font-titulo text-[20px] font-bold text-tinta">{p.existencia}</span>
@@ -354,6 +365,7 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
   const [caducidad, setCaducidad] = useState("");
   const [noCaduca, setNoCaduca] = useState(false);
   const [lote, setLote] = useState("");
+  const [costo, setCosto] = useState(p.costo === null ? "" : String(Number(p.costo)));
   const [motivo, setMotivo] = useState("");
   const [donde, setDonde] = useState<UbicacionForm>(ubicacionAForm(p));
   const [mensaje, setMensaje] = useMensaje(8000);
@@ -370,6 +382,7 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
         method: "POST",
         body: {
           cantidad: Number(cantidad),
+          costo: costo === "" ? null : Number(costo),
           motivo,
           ...(noCaduca ? { sinCaducidad: true } : { caducidad, lote }),
           ...cambiosUbicacion(p, donde),
@@ -379,10 +392,11 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
       setCaducidad("");
       setLote("");
       setMotivo("");
+      setCosto(r.costo === null ? "" : String(Number(r.costo)));
       const lugar = ubicacion(r);
       setMensaje({
         tipo: "ok",
-        texto: `Entrada guardada. Ahora hay ${r.existencia}.${lugar ? ` Acomódalo en: ${lugar}.` : ""}`,
+        texto: `Entrada guardada. Ahora hay ${r.existencia}.${r.costo !== null ? ` Cada pieza te cuesta ${pesos(r.costo)} en promedio.` : ""}${lugar ? ` Acomódalo en: ${lugar}.` : ""}`,
       });
       await onCambio();
     } catch (err) {
@@ -415,6 +429,12 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
           <input type="checkbox" checked={noCaduca} onChange={(e) => setNoCaduca(e.target.checked)} />
           No caduca (algodón, gasas…)
         </label>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Campo etiqueta="Costo por pieza de esta compra" ayuda="Lo que pagaste por cada una, según la factura. Solo lo ve el gerente.">
+          <Entrada type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} placeholder="0.00" className="w-36" />
+        </Campo>
+        <CostoDespues producto={p} cantidad={Number(cantidad)} costo={costo} />
       </div>
       <Campo etiqueta="Nota (opcional)">
         <Entrada value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Proveedor, factura…" className="w-full max-w-md" />
@@ -737,6 +757,35 @@ function Ajuste({ producto: p, onCambio }: { producto: Producto; onCambio: () =>
   );
 }
 
+/** "Ganas $10.00 por pieza (50% del precio)", o el aviso si se vende por debajo del costo. */
+function GananciaPorPieza({ costo, precio }: { costo: string; precio: string }) {
+  const g = gananciaPieza(costo, precio);
+  if (!g) return null;
+  if (g.ganancia < 0) {
+    return (
+      <p className="text-[14px] font-semibold text-agotado">
+        Lo vendes por debajo de lo que te cuesta: pierdes {pesos(-g.ganancia)} por pieza.
+      </p>
+    );
+  }
+  return (
+    <p className="text-[14px] text-grafito">
+      Ganas <span className="font-semibold text-existe">{pesos(g.ganancia)}</span> por pieza ({g.margen}% del precio).
+    </p>
+  );
+}
+
+/** Al dar entrada con otro costo: en cuánto queda el costo promedio. */
+function CostoDespues({ producto: p, cantidad, costo }: { producto: Producto; cantidad: number; costo: string }) {
+  if (costo === "" || !(cantidad >= 1) || p.costo === null || Number(costo) === Number(p.costo)) return null;
+  const nuevo = costoPromedio(p.costo, p.existencia, cantidad, Number(costo));
+  return (
+    <p className="text-[13px] text-grafito">
+      Con esta compra, cada pieza te cuesta {pesos(nuevo)} en promedio (antes {pesos(p.costo)}).
+    </p>
+  );
+}
+
 const NOMBRE_MOVIMIENTO: Record<string, string> = {
   ALTA: "Existencia inicial",
   ENTRADA: "Llegó mercancía",
@@ -751,6 +800,7 @@ interface Movimiento {
   tipo: string;
   cantidad: number;
   existenciaDespues: number;
+  costoUnitario: string | null;
   motivo: string | null;
   usuario: string | null;
   creadoEn: string;
@@ -770,6 +820,7 @@ function Historial({ producto: p }: { producto: Producto }) {
             <th className="py-2 pr-4 font-semibold">Movimiento</th>
             <th className="py-2 pr-4 text-right font-semibold">Piezas</th>
             <th className="py-2 pr-4 text-right font-semibold">Quedaron</th>
+            <th className="py-2 pr-4 text-right font-semibold">Costo c/u</th>
             <th className="py-2 pr-4 font-semibold">Quién</th>
             <th className="py-2 font-semibold">Nota</th>
           </tr>
@@ -783,6 +834,7 @@ function Historial({ producto: p }: { producto: Producto }) {
                 {m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}
               </td>
               <td className="py-2 pr-4 text-right">{m.existenciaDespues}</td>
+              <td className="py-2 pr-4 text-right">{m.costoUnitario !== null ? pesos(m.costoUnitario) : ""}</td>
               <td className="py-2 pr-4">{m.usuario ?? ""}</td>
               <td className="py-2 text-grafito">{m.motivo !== NOMBRE_MOVIMIENTO[m.tipo] ? m.motivo : ""}</td>
             </tr>
@@ -816,6 +868,7 @@ function FormularioProducto({
     categoria: producto?.categoria ?? "",
     codigoBarras: producto?.codigoBarras ?? "",
     precio: producto ? String(Number(producto.precio)) : "",
+    costo: producto?.costo != null ? String(Number(producto.costo)) : "",
     existencia: "",
     stockMinimo: String(producto?.stockMinimo ?? 5),
     requiereReceta: producto?.requiereReceta ?? false,
@@ -844,6 +897,8 @@ function FormularioProducto({
       categoria: form.categoria,
       codigoBarras: form.codigoBarras,
       precio: Number(form.precio),
+      // El costo solo se manda si lo cambiaron (con las entradas de mercancía se recalcula solo).
+      ...(form.costo !== inicial.costo && form.costo !== "" ? { costo: Number(form.costo) } : {}),
       stockMinimo: Number(form.stockMinimo),
       requiereReceta: form.requiereReceta || form.esAntibiotico,
       esAntibiotico: form.esAntibiotico,
@@ -919,9 +974,18 @@ function FormularioProducto({
           onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
         />
       </Campo>
-      <Campo etiqueta="Precio de venta">
-        <Entrada type="number" min="0.01" step="0.01" value={form.precio} onChange={texto("precio")} placeholder="0.00" required />
+      <Campo
+        etiqueta="Costo por pieza"
+        ayuda={producto ? "Se recalcula solo al llegar mercancía; aquí lo puedes corregir." : "Lo que te cuesta cada pieza. Solo lo ve el gerente."}
+      >
+        <Entrada type="number" min="0" step="0.01" value={form.costo} onChange={texto("costo")} placeholder="0.00" />
       </Campo>
+      <div className="flex flex-col gap-1.5">
+        <Campo etiqueta="Precio de venta">
+          <Entrada type="number" min="0.01" step="0.01" value={form.precio} onChange={texto("precio")} placeholder="0.00" required />
+        </Campo>
+        <GananciaPorPieza costo={form.costo} precio={form.precio} />
+      </div>
       {!producto ? (
         <Campo etiqueta="Existencia inicial">
           <Entrada type="number" min="0" step="1" value={form.existencia} onChange={texto("existencia")} placeholder="0" />

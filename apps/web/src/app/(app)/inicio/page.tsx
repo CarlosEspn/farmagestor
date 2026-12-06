@@ -69,6 +69,7 @@ function InicioGerente() {
   const ventas = useDatos<VentaResumen[]>("/caja/ventas");
   const top = useDatos<MasVendido[]>("/caja/mas-vendidos");
   const c = useDatos<Contadores>("/productos/contadores").datos;
+  const ganancia = useDatos<GananciaHoy>("/supervision/ganancias").datos?.totales;
   const caducidades = c ? c.caducados + c.porCaducar : null;
 
   return (
@@ -96,12 +97,12 @@ function InicioGerente() {
       <MasVendidos lista={top.datos} titulo="Lo más vendido hoy" />
       <ComoPagaron ventas={ventas.datos} />
       <TarjetaNumero
-        href="/inventario"
-        tono="neutro"
-        titulo="Inventario"
-        numero={c?.activos}
-        texto={c?.activos === 1 ? "producto activo" : "productos activos"}
-        accion="Ver el inventario"
+        href="/supervision/ganancias"
+        tono={ganancia && aCentavos(ganancia.ganancia) < 0 ? "peligro" : ganancia?.piezasSinCosto ? "alerta" : "ok"}
+        titulo="Ganancia de hoy"
+        numero={ganancia ? pesos(ganancia.ganancia) : undefined}
+        texto={ganancia ? textoGanancia(ganancia) : ""}
+        accion="Ver ganancias"
       />
 
       <EquipoHoy />
@@ -371,6 +372,18 @@ const TONOS = {
   neutro: { texto: "text-grafito", punto: "bg-acento" },
 } as const;
 
+interface GananciaHoy {
+  totales: { ganancia: string; margen: number | null; piezasSinCosto: number };
+}
+
+function textoGanancia(g: GananciaHoy["totales"]) {
+  if (g.piezasSinCosto > 0) {
+    return `${g.piezasSinCosto} ${g.piezasSinCosto === 1 ? "pieza vendida no tiene" : "piezas vendidas no tienen"} costo; no cuentan aquí`;
+  }
+  if (g.margen === null) return "Todavía no hay ventas hoy";
+  return `Te quedan ${pesos(g.margen)} de cada $100 que vendes`;
+}
+
 function TarjetaNumero({
   href,
   tono,
@@ -382,7 +395,7 @@ function TarjetaNumero({
   href: string;
   tono: keyof typeof TONOS;
   titulo: string;
-  numero?: number;
+  numero?: number | string;
   texto: string;
   accion: string;
 }) {

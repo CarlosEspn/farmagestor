@@ -7,8 +7,8 @@ import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
 import { enRango, rango, type Rango } from '../common/rango.js';
 import { ConsultorioService } from '../consultorio/consultorio.service.js';
 import { DB, type Database } from '../db/db.module.js';
-import { bitacora, consultas, detalleVenta, pacientes, recetas, turnosCaja, usuarios, ventas } from '../db/schema.js';
-import { ZONA_HORARIA } from '../suscripcion/fechas.js';
+import { bitacora, consultas, detalleVenta, pacientes, productos, recetas, turnosCaja, usuarios, ventas } from '../db/schema.js';
+import { diasEntre, ZONA_HORARIA } from '../suscripcion/fechas.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -359,4 +359,149 @@ export class SupervisionService {
       .limit(POR_PAGINA + 1);
     return { ...r, eventos: eventos.slice(0, POR_PAGINA), mas: eventos.length > POR_PAGINA };
   }
+  // ---------- Ganancias ----------
+
+  /**
+   * Cuánto se vendió, cuánto costó lo vendido y cuánto se ganó (solo ventas cobradas).
+   * La ganancia solo cuenta lo que tiene costo; lo vendido sin costo se reporta aparte para que lo completen.
+   */
+  async ganancias(user: SessionUser, f: { desde?: string; hasta?: string }) {
+    const farmaciaId = farmaciaDe(user);
+    const r = rango(f.desde, f.hasta);
+    const dv = detalleVenta;
+    const conCosto = sql`${dv.costoUnitario} is not null`;
+    const columnas = {
+      vendido: sql<string>`coalesce(sum(${dv.subtotal}), 0)`,
+      vendidoConCosto: sql<string>`coalesce(sum(${dv.subtotal}) filter (where ${conCosto}), 0)`,
+      costo: sql<string>`coalesce(sum(${dv.costoUnitario} * ${dv.cantidad}), 0)`,
+      piezas: sql<number>`coalesce(sum(${dv.cantidad}), 0)::int`,
+      piezasSinCosto: sql<number>`coalesce(sum(${dv.cantidad}) filter (where not ${conCosto}), 0)::int`,
+    };
+    const condiciones = and(eq(ventas.farmaciaId, farmaciaId), eq(ventas.estado, 'PAGADA'), enRango(ventas.creadoEn, r));
+    const conGanancia = <T extends { vendido: string; vendidoConCosto: string; costo: string }>(x: T) => {
+      const ganancia = aCentavos(x.vendidoConCosto) - aCentavos(x.costo);
+      return {
+        ...x,
+        // Siempre con dos decimales ("0.00" y no "0" cuando no hubo ventas).
+        vendido: aPesos(aCentavos(x.vendido)),
+        vendidoConCosto: aPesos(aCentavos(x.vendidoConCosto)),
+        costo: aPesos(aCentavos(x.costo)),
+        ganancia: aPesos(ganancia),
+        // De cada $100 vendidos (con costo), cuánto queda.
+        margen: aCentavos(x.vendidoConCosto) > 0 ? Math.round((ganancia / aCentavos(x.vendidoConCosto)) * 1000) / 10 : null,
+      };
+    };
+
+    const [totales] = await this.db
+      .select({ ...columnas, ventas: sql<number>`count(distinct ${ventas.id})::int` })
+      .from(dv)
+      .innerJoin(ventas, eq(ventas.id, dv.ventaId))
+      .where(condiciones);
+
+    // Un día: por hora. Hasta dos meses: por día. Más: por mes.
+    const dias = diasEntre(r.desde, r.hasta) + 1;
+    const agrupado = dias === 1 ? 'hora' : dias <= 62 ? 'dia' : 'mes';
+    const local = sql`(${ventas.creadoEn} at time zone ${ZONA_HORARIA})`;
+    const clave =
+      agrupado === 'hora'
+        ? sql<string>`lpad(extract(hour from ${local})::int::text, 2, '0')`
+        : agrupado === 'dia'
+          ? sql<string>`to_char(${local}, 'YYYY-MM-DD')`
+          : sql<string>`to_char(${local}, 'YYYY-MM')`;
+    const filas = await this.db
+      .select({ clave, ...columnas })
+      .from(dv)
+      .innerJoin(ventas, eq(ventas.id, dv.ventaId))
+      .where(condiciones)
+      // Por la primera columna: la zona horaria va como parámetro y Postgres no reconoce la expresión repetida.
+      .groupBy(sql`1`);
+    const porClave = new Map(filas.map((x) => [x.clave, conGanancia(x)]));
+    const serie = clavesDelRango(r, agrupado, filas.map((x) => x.clave)).map((c) => {
+      const x = porClave.get(c);
+      return { clave: c, vendido: x?.vendido ?? '0.00', ganancia: x?.ganancia ?? '0.00' };
+    });
+
+    const porProducto = await this.db
+      .select({
+        productoId: dv.productoId,
+        nombre: productos.nombre,
+        concentracion: productos.concentracion,
+        presentacion: productos.presentacion,
+        precio: productos.precio,
+        costoActual: productos.costo,
+        ...columnas,
+      })
+      .from(dv)
+      .innerJoin(ventas, eq(ventas.id, dv.ventaId))
+      .innerJoin(productos, eq(productos.id, dv.productoId))
+      .where(condiciones)
+      .groupBy(dv.productoId, productos.id);
+
+    const porCajero = await this.db
+      .select({ id: usuarios.id, nombre: usuarios.nombre, ventas: sql<number>`count(distinct ${ventas.id})::int`, ...columnas })
+      .from(dv)
+      .innerJoin(ventas, eq(ventas.id, dv.ventaId))
+      .innerJoin(usuarios, eq(usuarios.id, ventas.usuarioId))
+      .where(condiciones)
+      .groupBy(usuarios.id);
+
+    // Lo que hoy cuesta más de lo que se vende.
+    const conPerdida = await this.db
+      .select({
+        id: productos.id,
+        nombre: productos.nombre,
+        concentracion: productos.concentracion,
+        presentacion: productos.presentacion,
+        precio: productos.precio,
+        costo: productos.costo,
+      })
+      .from(productos)
+      .where(and(eq(productos.farmaciaId, farmaciaId), eq(productos.activo, true), sql`${productos.costo} > ${productos.precio}`))
+      .orderBy(asc(productos.nombre));
+
+    // Lo que vale hoy lo que hay en la farmacia.
+    const [inventario] = await this.db
+      .select({
+        valorCosto: sql<string>`coalesce(sum(${productos.existencia} * ${productos.costo}), 0)::numeric(14, 2)`,
+        valorVenta: sql<string>`coalesce(sum(${productos.existencia} * ${productos.precio}), 0)::numeric(14, 2)`,
+        valorVentaConCosto: sql<string>`coalesce(sum(${productos.existencia} * ${productos.precio}) filter (where ${productos.costo} is not null), 0)::numeric(14, 2)`,
+        piezas: sql<number>`coalesce(sum(${productos.existencia}), 0)::int`,
+        sinCosto: sql<number>`count(*) filter (where ${productos.costo} is null)::int`,
+      })
+      .from(productos)
+      .where(and(eq(productos.farmaciaId, farmaciaId), eq(productos.activo, true)));
+
+    const ordenGanancia = (a: { ganancia: string }, b: { ganancia: string }) => aCentavos(b.ganancia) - aCentavos(a.ganancia);
+    return {
+      ...r,
+      agrupado,
+      totales: conGanancia(totales),
+      serie,
+      productos: porProducto.map(conGanancia).sort(ordenGanancia),
+      cajeros: porCajero.map(conGanancia).sort(ordenGanancia),
+      conPerdida,
+      inventario,
+    };
+  }
+}
+
+/** Todas las horas, días o meses del rango, aunque no haya ventas, para que la gráfica no se salte ninguno. */
+function clavesDelRango(r: Rango, agrupado: 'hora' | 'dia' | 'mes', conVentas: string[]): string[] {
+  if (agrupado === 'hora') {
+    // De las 8 a las 20, o más si hubo ventas antes o después.
+    const horas = conVentas.map(Number);
+    const desde = Math.min(8, ...horas);
+    const hasta = Math.max(20, ...horas);
+    return Array.from({ length: hasta - desde + 1 }, (_, i) => String(desde + i).padStart(2, '0'));
+  }
+  const claves: string[] = [];
+  const fecha = new Date(`${r.desde}T12:00:00Z`);
+  const fin = new Date(`${r.hasta}T12:00:00Z`);
+  while (fecha <= fin) {
+    const dia = fecha.toISOString().slice(0, 10);
+    const c = agrupado === 'dia' ? dia : dia.slice(0, 7);
+    if (claves.at(-1) !== c) claves.push(c);
+    fecha.setUTCDate(fecha.getUTCDate() + 1);
+  }
+  return claves;
 }

@@ -293,6 +293,7 @@ export function useDatosSupervision<T>(ruta: string, consulta: string | null) {
 
 const PESTANAS = [
   { href: "/supervision", nombre: "Resumen" },
+  { href: "/supervision/ganancias", nombre: "Ganancias" },
   { href: "/supervision/ventas", nombre: "Ventas" },
   { href: "/supervision/consultas", nombre: "Consultas" },
   { href: "/supervision/cortes", nombre: "Cortes de caja" },

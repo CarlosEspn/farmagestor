@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
 import { anotar, nombreProducto, pesos } from '../bitacora/bitacora.js';
-import { farmaciaDe } from '../common/dinero.js';
+import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
 import { enRango, rango } from '../common/rango.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
 import { detalleVenta, lotes, movimientosInventario, productos, registroAntibioticos, usuarios, ventas } from '../db/schema.js';
@@ -24,6 +24,27 @@ const mesImpreso = (fecha: string) => `${fecha.slice(5, 7)}/${fecha.slice(0, 4)}
 
 const ERROR_CODIGO = 'Ese código de barras ya lo tiene otro producto de esta farmacia';
 
+/**
+ * Costo promedio por pieza al llegar mercancía con otro costo: lo que valía lo que había más lo que llegó,
+ * entre todas las piezas. Si no había costo o no quedaba nada, vale el de la compra.
+ */
+export function costoPromedio(costoActual: string | null, existencia: number, cantidad: number, costoCompra: number) {
+  if (costoActual === null || existencia <= 0) return costoCompra.toFixed(2);
+  const totalCentavos = aCentavos(costoActual) * existencia + aCentavos(costoCompra) * cantidad;
+  return aPesos(Math.round(totalCentavos / (existencia + cantidad)));
+}
+
+/**
+ * La primera vez que un producto tiene costo, sus ventas anteriores (que no tenían) toman ese costo,
+ * para que la ganancia de esos días no salga incompleta.
+ */
+async function completarCostosPasados(tx: Tx, productoId: string, costo: string) {
+  await tx
+    .update(detalleVenta)
+    .set({ costoUnitario: costo })
+    .where(and(eq(detalleVenta.productoId, productoId), isNull(detalleVenta.costoUnitario)));
+}
+
 /** Texto de búsqueda seguro para ILIKE (los % y _ del usuario se toman literal). */
 export const patronBusqueda = (texto: string) => `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
@@ -36,6 +57,7 @@ export class InventarioService {
     if (filtro === 'inactivos') condiciones.push(eq(productos.activo, false));
     else condiciones.push(eq(productos.activo, true));
     if (filtro === 'reabastecer') condiciones.push(lte(productos.existencia, productos.stockMinimo));
+    if (filtro === 'sincosto') condiciones.push(isNull(productos.costo));
     if (buscar?.trim()) {
       const patron = patronBusqueda(buscar.trim());
       condiciones.push(
@@ -104,10 +126,10 @@ export class InventarioService {
     const farmaciaId = farmaciaDe(user);
     try {
       return await this.db.transaction(async (tx) => {
-        const { caducidad, lote, ...datos } = dto;
+        const { caducidad, lote, costo, ...datos } = dto;
         const [producto] = await tx
           .insert(productos)
-          .values({ ...datos, farmaciaId, precio: dto.precio.toFixed(2) })
+          .values({ ...datos, farmaciaId, precio: dto.precio.toFixed(2), costo: costo === null ? null : costo.toFixed(2) })
           .returning();
         if (producto.existencia > 0 && caducidad) {
           await tx.insert(lotes).values({
@@ -121,7 +143,7 @@ export class InventarioService {
         }
         await anotar(tx, { id: user.id, farmaciaId }, {
           tipo: 'PRODUCTO_NUEVO',
-          descripcion: `Dio de alta ${nombreProducto(producto)}${producto.existencia > 0 ? ` con ${producto.existencia} piezas` : ''}, a ${pesos(producto.precio)}`,
+          descripcion: `Dio de alta ${nombreProducto(producto)}${producto.existencia > 0 ? ` con ${producto.existencia} piezas` : ''}, a ${pesos(producto.precio)}${producto.costo !== null ? ` (le cuesta ${pesos(producto.costo)})` : ''}`,
           productoId: producto.id,
         });
         if (producto.existencia > 0) {
@@ -131,6 +153,7 @@ export class InventarioService {
             tipo: 'ALTA',
             cantidad: producto.existencia,
             existenciaDespues: producto.existencia,
+            costoUnitario: producto.costo,
             motivo: 'Existencia inicial',
             usuarioId: user.id,
           });
@@ -144,16 +167,21 @@ export class InventarioService {
   }
 
   async actualizar(user: SessionUser, id: string, dto: ActualizarProductoDto) {
-    const { precio, ...resto } = dto;
+    const { precio, costo, ...resto } = dto;
     try {
       return await this.db.transaction(async (tx) => {
         const [antes] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
         if (!antes) throw new NotFoundException('No existe ese producto en tu farmacia');
         const [producto] = await tx
           .update(productos)
-          .set({ ...resto, ...(precio !== undefined ? { precio: precio.toFixed(2) } : {}) })
+          .set({
+            ...resto,
+            ...(precio !== undefined ? { precio: precio.toFixed(2) } : {}),
+            ...(costo !== undefined ? { costo: costo.toFixed(2) } : {}),
+          })
           .where(eq(productos.id, id))
           .returning();
+        if (antes.costo === null && producto.costo !== null) await completarCostosPasados(tx, producto.id, producto.costo);
         const quien = { id: user.id, farmaciaId: producto.farmaciaId };
         if (antes.activo !== producto.activo) {
           await anotar(tx, quien, {
@@ -192,12 +220,15 @@ export class InventarioService {
         ...(dto.nivel !== undefined ? { nivel: dto.nivel } : {}),
         ...(dto.espacio !== undefined ? { espacio: dto.espacio } : {}),
       };
+      const [antes] = await tx.select().from(productos).where(this.deSuFarmacia(user, id)).for('update');
+      if (!antes) throw new NotFoundException('No existe ese producto en tu farmacia');
+      const costo = dto.costo === null ? antes.costo : costoPromedio(antes.costo, antes.existencia, dto.cantidad, dto.costo);
       const [producto] = await tx
         .update(productos)
-        .set({ existencia: sql`${productos.existencia} + ${dto.cantidad}`, ...ubicacion })
-        .where(this.deSuFarmacia(user, id))
+        .set({ existencia: sql`${productos.existencia} + ${dto.cantidad}`, costo, ...ubicacion })
+        .where(eq(productos.id, antes.id))
         .returning();
-      if (!producto) throw new NotFoundException('No existe ese producto en tu farmacia');
+      if (antes.costo === null && producto.costo !== null) await completarCostosPasados(tx, producto.id, producto.costo);
 
       let nota = dto.motivo;
       if (!dto.sinCaducidad && dto.caducidad) {
@@ -211,12 +242,13 @@ export class InventarioService {
         tipo: 'ENTRADA',
         cantidad: dto.cantidad,
         existenciaDespues: producto.existencia,
+        costoUnitario: dto.costo === null ? null : dto.costo.toFixed(2),
         motivo: nota,
         usuarioId: user.id,
       });
       await anotar(tx, { id: user.id, farmaciaId: producto.farmaciaId }, {
         tipo: 'ENTRADA',
-        descripcion: `Dio entrada a ${dto.cantidad} de ${nombreProducto(producto)}${nota ? ` (${nota})` : ''}. Ahora hay ${producto.existencia}`,
+        descripcion: `Dio entrada a ${dto.cantidad} de ${nombreProducto(producto)}${dto.costo !== null ? ` a ${pesos(dto.costo)} cada una` : ''}${nota ? ` (${nota})` : ''}. Ahora hay ${producto.existencia}`,
         productoId: producto.id,
       });
       return producto;
@@ -305,6 +337,7 @@ export class InventarioService {
         tipo: movimientosInventario.tipo,
         cantidad: movimientosInventario.cantidad,
         existenciaDespues: movimientosInventario.existenciaDespues,
+        costoUnitario: movimientosInventario.costoUnitario,
         motivo: movimientosInventario.motivo,
         usuario: usuarios.nombre,
         creadoEn: movimientosInventario.creadoEn,
@@ -591,6 +624,7 @@ export class InventarioService {
         activos: sql<number>`count(*) filter (where ${productos.activo})::int`,
         reabastecer: sql<number>`count(*) filter (where ${productos.activo} and ${productos.existencia} <= ${productos.stockMinimo})::int`,
         inactivos: sql<number>`count(*) filter (where not ${productos.activo})::int`,
+        sinCosto: sql<number>`count(*) filter (where ${productos.activo} and ${productos.costo} is null)::int`,
       })
       .from(productos)
       .where(eq(productos.farmaciaId, farmaciaDe(user)));
@@ -621,6 +655,8 @@ function cambiosProducto(antes: FilaProducto, despues: FilaProducto): string[] {
     texto('categoría', antes.categoria, despues.categoria),
     texto('código de barras', antes.codigoBarras, despues.codigoBarras),
     Number(antes.precio) !== Number(despues.precio) && `precio de ${pesos(antes.precio)} a ${pesos(despues.precio)}`,
+    antes.costo !== despues.costo &&
+      `costo de ${antes.costo === null ? 'sin anotar' : pesos(antes.costo)} a ${despues.costo === null ? 'sin anotar' : pesos(despues.costo)}`,
     antes.stockMinimo !== despues.stockMinimo && `mínimo de ${antes.stockMinimo} a ${despues.stockMinimo}`,
     antes.esAntibiotico !== despues.esAntibiotico && (despues.esAntibiotico ? 'ahora es antibiótico' : 'ya no es antibiótico'),
     antes.requiereReceta !== despues.requiereReceta && (despues.requiereReceta ? 'ahora pide receta' : 'ya no pide receta'),

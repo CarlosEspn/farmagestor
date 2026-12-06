@@ -19,6 +19,12 @@ export class SupervisionController {
     return this.supervision.resumen(user, { desde, hasta });
   }
 
+  /** Vendido, costo y ganancia en esos días, por producto y por cajero; y lo que vale el inventario. */
+  @Get('ganancias')
+  ganancias(@CurrentUser() user: SessionUser, @Query('desde') desde?: string, @Query('hasta') hasta?: string) {
+    return this.supervision.ganancias(user, { desde, hasta });
+  }
+
   @Get('ventas')
   ventas(
     @CurrentUser() user: SessionUser,

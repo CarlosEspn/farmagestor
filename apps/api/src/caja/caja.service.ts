@@ -318,6 +318,8 @@ export class CajaService {
           cantidad,
           precioUnitario: p.precio,
           subtotal: aPesos(subtotal),
+          // Lo que costó la pieza en ese momento, para la ganancia del gerente.
+          costoUnitario: p.costo,
         });
         const [actualizado] = await tx
           .update(productos)

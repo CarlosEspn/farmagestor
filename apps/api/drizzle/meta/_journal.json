@@ -64,6 +64,13 @@
       "when": 1796539992648,
       "tag": "0008_libro_antibioticos",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796544468902,
+      "tag": "0009_costo_y_ganancia",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,12 @@ const precioSchema = z
   .positive('El precio debe ser mayor a 0')
   .max(1_000_000, 'El precio es demasiado alto');
 
+/** Lo que le cuesta a la farmacia cada pieza (puede ser 0 si fue regalo o muestra). */
+const costoSchema = z
+  .number('Escribe el costo')
+  .min(0, 'El costo no puede ser negativo')
+  .max(1_000_000, 'El costo es demasiado alto');
+
 const stockMinimoSchema = entero('Escribe el stock mínimo')
   .min(0, 'El mínimo no puede ser negativo')
   .max(100_000, 'El mínimo es demasiado alto');
@@ -50,6 +56,7 @@ export const crearProductoSchema = z
     categoria: textoOpcional(80),
     codigoBarras: codigoSchema.transform((v) => v ?? null),
     precio: precioSchema,
+    costo: costoSchema.optional().nullable().transform((v) => v ?? null),
     existencia: entero('Escribe la existencia').min(0, 'La existencia no puede ser negativa').max(1_000_000).default(0),
     stockMinimo: stockMinimoSchema.default(5),
     requiereReceta: z.boolean().default(false),
@@ -72,6 +79,8 @@ export const actualizarProductoSchema = z
     categoria: textoEditable(80),
     codigoBarras: codigoSchema,
     precio: precioSchema.optional(),
+    // Para corregirlo a mano; normalmente se calcula solo con las entradas de mercancía.
+    costo: costoSchema.optional(),
     stockMinimo: stockMinimoSchema.optional(),
     requiereReceta: z.boolean().optional(),
     esAntibiotico: z.boolean().optional(),
@@ -85,6 +94,8 @@ export type ActualizarProductoDto = z.infer<typeof actualizarProductoSchema>;
 export const entradaSchema = z
   .object({
     cantidad: entero('Escribe cuántas piezas llegaron').min(1, 'Debe ser al menos 1').max(100_000),
+    /** Lo que se pagó por cada pieza de esta compra; con eso se saca el costo promedio. */
+    costo: costoSchema.optional().nullable().transform((v) => v ?? null),
     motivo: textoOpcional(200),
     caducidad: mesSchema.optional().nullable(),
     /** Para lo que no caduca (algodón, gasas…). */
@@ -105,7 +116,7 @@ export const ajusteInventarioSchema = z.object({
 });
 export type AjusteInventarioDto = z.infer<typeof ajusteInventarioSchema>;
 
-export const FILTROS = ['activos', 'reabastecer', 'inactivos'] as const;
+export const FILTROS = ['activos', 'reabastecer', 'inactivos', 'sincosto'] as const;
 export type Filtro = (typeof FILTROS)[number];
 
 /** Anotar la caducidad de piezas que ya estaban en el inventario (no cambia la existencia). */
