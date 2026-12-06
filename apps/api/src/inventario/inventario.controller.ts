@@ -44,6 +44,18 @@ export class InventarioController {
     return this.inventario.caducidades(user, m);
   }
 
+  /** Para avisar si ese lugar ya lo ocupa otro producto. */
+  @Get('ubicacion')
+  enUbicacion(
+    @CurrentUser() user: SessionUser,
+    @Query('estante') estante?: string,
+    @Query('nivel') nivel?: string,
+    @Query('espacio') espacio?: string,
+    @Query('excluir') excluir?: string,
+  ) {
+    return this.inventario.enUbicacion(user, estante, nivel, espacio, excluir);
+  }
+
   @Get('caducidades/resumen')
   resumenCaducidades(@CurrentUser() user: SessionUser) {
     return this.inventario.resumenCaducidades(user);

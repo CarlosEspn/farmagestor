@@ -361,6 +361,7 @@ function LlegoMercancia({ producto: p, onCambio }: { producto: Producto; onCambi
         valor={donde}
         onChange={setDonde}
         titulo={actual ? "¿Lo cambiaste de lugar?" : "¿Dónde lo acomodaste?"}
+        productoId={p.id}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Boton type="submit" disabled={enviando || !listo}>
@@ -876,7 +877,7 @@ function FormularioProducto({
         </div>
       )}
       <div className="md:col-span-3">
-        <CamposUbicacion valor={form} onChange={(u) => setForm((f) => ({ ...f, ...u }))} />
+        <CamposUbicacion valor={form} onChange={(u) => setForm((f) => ({ ...f, ...u }))} productoId={producto?.id} />
       </div>
       <fieldset className="flex flex-col gap-2 md:col-span-2">
         <legend className="mb-1 text-[14px] font-semibold text-tinta">Control</legend>

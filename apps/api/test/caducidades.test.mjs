@@ -84,6 +84,25 @@ describe('caducidades, lotes y ubicación', () => {
     assert.equal(e.body.estante, '3');
   });
 
+  test('avisa qué producto ya está en ese lugar (sin bloquear)', async () => {
+    const otro = await gerente('POST', '/productos', { nombre: 'Ibuprofeno', precio: 20, estante: '3', nivel: 2, espacio: 5 });
+    assert.equal(otro.status, 201);
+    const ocupado = await gerente('GET', '/productos/ubicacion?estante=3&nivel=2&espacio=5');
+    assert.deepEqual(ocupado.body.map((p) => p.nombre), ['Ibuprofeno']);
+    // El mismo producto no cuenta, y el estante no distingue mayúsculas.
+    const mismo = await gerente('GET', `/productos/ubicacion?estante=3&nivel=2&espacio=5&excluir=${otro.body.id}`);
+    assert.deepEqual(mismo.body, []);
+    await gerente('PATCH', `/productos/${otro.body.id}`, { estante: 'Refri' });
+    assert.equal((await gerente('GET', '/productos/ubicacion?estante=REFRI&nivel=2&espacio=5')).body.length, 1);
+    assert.deepEqual((await gerente('GET', '/productos/ubicacion?estante=3&nivel=2')).body, []);
+    // Se puede guardar aunque esté ocupado.
+    const junto = await gerente('PATCH', `/productos/${amoxi.id}`, { estante: 'refri', nivel: 2, espacio: 5 });
+    assert.equal(junto.status, 200);
+    await gerente('PATCH', `/productos/${amoxi.id}`, { estante: '3', nivel: 2, espacio: null });
+    await gerente('PATCH', `/productos/${otro.body.id}`, { activo: false });
+    assert.equal((await cajero('GET', '/productos/ubicacion?estante=3&nivel=2&espacio=5')).status, 403);
+  });
+
   test('la entrada pide caducidad (o que no caduca) y no acepta una que ya pasó', async () => {
     const sin = await gerente('POST', `/productos/${amoxi.id}/entradas`, { cantidad: 5 });
     assert.equal(sin.status, 400);

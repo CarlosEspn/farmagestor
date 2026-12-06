@@ -280,6 +280,36 @@ export class InventarioService {
       .limit(50);
   }
 
+  /**
+   * Qué productos activos ya están en ese lugar exacto (estante, nivel y espacio), para avisar.
+   * No se bloquea: a veces dos productos comparten espacio.
+   */
+  async enUbicacion(user: SessionUser, estante?: string, nivel?: string, espacio?: string, excluir?: string) {
+    const n = Number(nivel);
+    const e = Number(espacio);
+    if (!estante?.trim() || !Number.isInteger(n) || !Number.isInteger(e)) return [];
+    return this.db
+      .select({
+        id: productos.id,
+        nombre: productos.nombre,
+        concentracion: productos.concentracion,
+        presentacion: productos.presentacion,
+      })
+      .from(productos)
+      .where(
+        and(
+          eq(productos.farmaciaId, farmaciaDe(user)),
+          eq(productos.activo, true),
+          sql`lower(trim(${productos.estante})) = ${estante.trim().toLowerCase()}`,
+          eq(productos.nivel, n),
+          eq(productos.espacio, e),
+          excluir && /^[0-9a-f-]{36}$/i.test(excluir) ? sql`${productos.id} <> ${excluir}` : undefined,
+        ),
+      )
+      .orderBy(asc(productos.nombre))
+      .limit(10);
+  }
+
   // ---------- Lotes y caducidades ----------
 
   /** Los lotes que quedan de un producto y cuántas piezas no tienen caducidad anotada. */

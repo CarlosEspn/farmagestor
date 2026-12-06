@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Entrada, Selector } from "@/components/ui";
-import type { Ubicacion } from "@/lib/productos";
+import { api } from "@/lib/api";
+import { descripcion, type Ubicacion } from "@/lib/productos";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -35,16 +37,51 @@ export function cambiosUbicacion(antes: Ubicacion, f: UbicacionForm) {
   };
 }
 
+interface Ocupante {
+  id: string;
+  nombre: string;
+  concentracion: string | null;
+  presentacion: string | null;
+}
+
+/** Productos que ya están en ese lugar exacto (sin contar `productoId`). Solo avisa; no bloquea. */
+function useOcupantes(valor: UbicacionForm, productoId?: string) {
+  const [ocupantes, setOcupantes] = useState<Ocupante[]>([]);
+  const { estante, nivel, espacio } = valor;
+  useEffect(() => {
+    if (!estante.trim() || !nivel || !espacio) {
+      setOcupantes([]);
+      return;
+    }
+    let vigente = true;
+    const t = setTimeout(() => {
+      const q = new URLSearchParams({ estante: estante.trim(), nivel, espacio, ...(productoId ? { excluir: productoId } : {}) });
+      api<Ocupante[]>(`/productos/ubicacion?${q}`)
+        .then((r) => vigente && setOcupantes(r))
+        .catch(() => {});
+    }, 350);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [estante, nivel, espacio, productoId]);
+  return ocupantes;
+}
+
 /** Estante, nivel y espacio. Todo opcional; el nivel 1 es la repisa de arriba. */
 export function CamposUbicacion({
   valor,
   onChange,
   titulo = "Ubicación en la farmacia",
+  productoId,
 }: {
   valor: UbicacionForm;
   onChange: (v: UbicacionForm) => void;
   titulo?: string;
+  /** El producto que se está editando, para no avisar de él mismo. */
+  productoId?: string;
 }) {
+  const ocupantes = useOcupantes(valor, productoId);
   const cambiar = (campo: keyof UbicacionForm, soloNumeros = false) => (e: React.ChangeEvent<HTMLInputElement>) =>
     onChange({ ...valor, [campo]: soloNumeros ? e.target.value.replace(/\D/g, "").slice(0, 3) : e.target.value });
   return (
@@ -67,6 +104,12 @@ export function CamposUbicacion({
         </label>
       </div>
       <p className="mt-1 text-[13px] text-grafito">El nivel 1 es la repisa de arriba; el espacio se cuenta de izquierda a derecha.</p>
+      {ocupantes.length > 0 && (
+        <p role="status" className="mt-2 max-w-[70ch] rounded-md border border-minimo/40 bg-minimo/10 px-3 py-2 text-[14px] text-[#6b4409]">
+          <span className="font-semibold">Ese lugar ya lo ocupa {ocupantes.map((o) => descripcion(o)).join(", ")}.</span> Si van
+          juntos, no pasa nada; si no, elige otro espacio.
+        </p>
+      )}
     </fieldset>
   );
 }
