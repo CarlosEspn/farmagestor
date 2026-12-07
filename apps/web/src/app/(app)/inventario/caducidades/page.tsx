@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { SoloPara } from "@/components/permiso";
-import { PestanasInventario, useContadores } from "@/components/inventario-pestanas";
 import { Aviso, Boton, Campo, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import { descripcion, estadoCaducidad, limiteMeses, mesCaducidad, ubicacion, type Ubicacion } from "@/lib/productos";
 import { useAjustes } from "@/lib/configuracion";
+import { actualizarContadores } from "@/lib/navegacion";
 import { hoy } from "@/lib/suscripcion";
 import { useLista } from "@/lib/use-lista";
 import { textoError, useMensaje } from "@/lib/use-mensaje";
@@ -43,7 +43,10 @@ function Caducidades() {
   const [elegidos, setMeses] = useState<number | null>(null);
   const meses = elegidos ?? (cargada ? ajustes.mesesCaducidad : 3);
   const { datos, error, recargar } = useLista<LoteCaducidad>(`/productos/caducidades?meses=${meses}`);
-  const contadores = useContadores(datos);
+  // Al sacar algo del inventario, el número del menú también cambia.
+  useEffect(() => {
+    if (datos) actualizarContadores();
+  }, [datos]);
   const [mensaje, setMensaje] = useMensaje(6000);
   const caducados = datos?.filter((l) => l.caducado) ?? [];
   const pronto = datos?.filter((l) => !l.caducado) ?? [];
@@ -64,10 +67,6 @@ function Caducidades() {
           </Boton>
         )}
       </header>
-
-      <div className="mb-5 print:hidden">
-        <PestanasInventario actual="caducidades" contadores={contadores} />
-      </div>
 
       <div className="mb-4 hidden print:block">
         <p className="text-[18px] font-bold">Lista de caducidades</p>

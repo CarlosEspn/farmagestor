@@ -81,7 +81,7 @@ function Configuracion() {
 
       <div className="flex max-w-4xl flex-col gap-5 pb-24">
         <Seccion titulo="Cobro">
-          <Ajuste titulo="Formas de pago que aceptas" ayuda="Las que apagues ya no salen en la caja.">
+          <Ajuste titulo="Formas de pago que aceptas" ayuda="Toca una para prenderla o apagarla. Las apagadas ya no salen en la caja.">
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -101,7 +101,8 @@ function Configuracion() {
                       activa ? "border-activo bg-activo text-sobre-activo" : "border-linea bg-superficie text-grafito line-through"
                     }`}
                   >
-                    <Icono nombre={icono} tamano={18} />
+                    {/* Prendida: con palomita. Apagada: tachada. */}
+                    <Icono nombre={activa ? "listo" : icono} tamano={18} />
                     {nombre}
                   </button>
                 );

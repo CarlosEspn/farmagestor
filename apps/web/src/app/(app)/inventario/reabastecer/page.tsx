@@ -227,10 +227,6 @@ function Reabastecer() {
                     Vendidos
                     <span className="block font-normal">mes / semana</span>
                   </th>
-                  <th className="px-3 py-2 text-right font-semibold">
-                    Para el
-                    <span className="block">mínimo</span>
-                  </th>
                   <th className="px-3 py-2 text-right font-semibold">Recomendado</th>
                   <th className="px-5 py-2 text-right font-semibold">Pedir</th>
                 </tr>
@@ -280,7 +276,6 @@ function Reabastecer() {
                       <td className="px-3 py-3 text-right whitespace-nowrap">
                         {p.vendidos30} / {p.vendidos7}
                       </td>
-                      <td className="px-3 py-3 text-right">{r.paraMinimo}</td>
                       <td className="px-3 py-3 text-right">
                         <button
                           type="button"
@@ -313,7 +308,7 @@ function Reabastecer() {
                 })}
                 {visibles.length === 0 && (
                   <tr className="print:hidden">
-                    <td colSpan={8} className="px-5 py-6 text-center text-grafito">
+                    <td colSpan={7} className="px-5 py-6 text-center text-grafito">
                       Ningún producto coincide con «{texto.trim()}».
                     </td>
                   </tr>
@@ -350,7 +345,8 @@ function Reabastecer() {
             />
           )}
 
-          <div className="no-imprimir flex flex-wrap items-center gap-3">
+          {/* Siempre a la vista, aunque la lista sea larga. */}
+          <div className="no-imprimir vidrio sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-2xl p-3">
             {!haciendoPedido && (
               <Boton onClick={() => setHaciendoPedido(true)} disabled={!puedeExportar}>
                 Hacer pedido
@@ -365,6 +361,11 @@ function Reabastecer() {
             {marcados.length === 0 && <span className="text-[14px] text-grafito">Marca al menos un producto.</span>}
             {hayInvalidas && (
               <span className="text-[14px] text-agotado">Revisa las cantidades en rojo: deben ser 1 o más.</span>
+            )}
+            {puedeExportar && (
+              <span className="text-[14px] font-semibold text-tinta">
+                {marcados.length} {marcados.length === 1 ? "producto" : "productos"}, {piezas} {piezas === 1 ? "pieza" : "piezas"}
+              </span>
             )}
           </div>
           <Aviso>{errorExcel}</Aviso>
@@ -383,6 +384,9 @@ function HacerPedido({ items, onCancelar }: { items: { productoId: string; canti
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
   const piezas = items.reduce((s, i) => s + i.cantidad, 0);
+  // Se abre abajo de la lista: se baja hasta aquí para que se vea.
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "center" }), []);
 
   async function guardar() {
     setEnviando(true);
@@ -397,29 +401,31 @@ function HacerPedido({ items, onCancelar }: { items: { productoId: string; canti
   }
 
   return (
-    <Panel className="no-imprimir flex flex-col gap-4 p-5">
-      <div>
-        <p className="text-[17px] font-bold text-tinta">Hacer pedido</p>
-        <p className="text-[14px] text-grafito">
-          Van {items.length} {items.length === 1 ? "producto" : "productos"}, {piezas} {piezas === 1 ? "pieza" : "piezas"}. Después lo
-          puedes cambiar o agregarle más.
-        </p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <ElegirProveedor valor={proveedorId} onChange={setProveedorId} proveedores={proveedores} onNuevo={() => recargar()} />
-        <Campo etiqueta="Nota para el proveedor (opcional)">
-          <Entrada value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Entregar en la mañana, urgente…" />
-        </Campo>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Boton onClick={guardar} disabled={!proveedorId || enviando}>
-          {enviando ? "Guardando…" : "Guardar pedido"}
-        </Boton>
-        <Boton variante="secundario" onClick={onCancelar}>
-          Cancelar
-        </Boton>
-      </div>
-      <Aviso>{error}</Aviso>
-    </Panel>
+    <div ref={panel} className="no-imprimir">
+      <Panel className="flex flex-col gap-4 p-5">
+        <div>
+          <p className="text-[17px] font-bold text-tinta">Hacer pedido</p>
+          <p className="text-[14px] text-grafito">
+            Van {items.length} {items.length === 1 ? "producto" : "productos"}, {piezas} {piezas === 1 ? "pieza" : "piezas"}. Después lo
+            puedes cambiar o agregarle más.
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <ElegirProveedor valor={proveedorId} onChange={setProveedorId} proveedores={proveedores} onNuevo={() => recargar()} />
+          <Campo etiqueta="Nota para el proveedor (opcional)">
+            <Entrada value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Entregar en la mañana, urgente…" />
+          </Campo>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Boton onClick={guardar} disabled={!proveedorId || enviando}>
+            {enviando ? "Guardando…" : "Guardar pedido"}
+          </Boton>
+          <Boton variante="secundario" onClick={onCancelar}>
+            Cancelar
+          </Boton>
+        </div>
+        <Aviso>{error}</Aviso>
+      </Panel>
+    </div>
   );
 }

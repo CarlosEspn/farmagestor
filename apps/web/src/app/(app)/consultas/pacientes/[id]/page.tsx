@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Icono } from "@/components/iconos";
 import { AvisoAlergias, datosPaciente, EncabezadoVolver, EnlaceBoton, FormPaciente } from "@/components/consultorio";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Panel } from "@/components/ui";
@@ -51,6 +52,7 @@ function Ficha() {
         descripcion={datosPaciente(ficha) || "Sin edad ni sexo registrados"}
         accion={
           <EnlaceBoton href={`/consultas/nueva?paciente=${ficha.id}`} primario>
+            <Icono nombre="mas" tamano={18} />
             Nueva consulta
           </EnlaceBoton>
         }

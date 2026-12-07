@@ -47,18 +47,18 @@ const GRUPOS: { rol: RolFarmacia; titulo: string; agregar: string; vacio: string
     explicacion: "Manejan el inventario, la caja y el equipo de la farmacia.",
   },
   {
-    rol: "DOCTOR",
-    titulo: "Doctores",
-    agregar: "Agregar doctor",
-    vacio: "Todavía no hay doctores.",
-    explicacion: "Registran consultas y hacen recetas.",
-  },
-  {
     rol: "CAJERO",
     titulo: "Cajeros",
     agregar: "Agregar cajero",
     vacio: "Todavía no hay cajeros.",
     explicacion: "Cobran e imprimen tickets.",
+  },
+  {
+    rol: "DOCTOR",
+    titulo: "Doctores",
+    agregar: "Agregar doctor",
+    vacio: "Todavía no hay doctores.",
+    explicacion: "Registran consultas y hacen recetas.",
   },
 ];
 

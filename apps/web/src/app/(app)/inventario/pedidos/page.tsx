@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PestanasCompras } from "@/components/pedidos";
 import { Icono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Encabezado, GrupoOpciones, Panel, claseOpcion } from "@/components/ui";
@@ -49,7 +48,6 @@ function Pedidos() {
           </Link>
         }
       />
-      <PestanasCompras actual="pedidos" />
       <div className="mb-4">
         <GrupoOpciones etiqueta="Qué pedidos ver">
           {PESTANAS.map((p) => (

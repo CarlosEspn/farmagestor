@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   CamposUbicacion,
@@ -20,6 +19,7 @@ import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } f
 import { api } from "@/lib/api";
 import { fechaHora, pesos } from "@/lib/dinero";
 import { useAjustes } from "@/lib/configuracion";
+import { actualizarContadores } from "@/lib/navegacion";
 import type { Proveedor } from "@/lib/pedidos";
 import {
   costoPromedio,
@@ -48,10 +48,10 @@ export default function InventarioPage() {
 
 function Inventario() {
   const [filtro, setFiltro] = useState<Filtro>("activos");
-  // Si llegan con ?filtro=reabastecer (desde otra pantalla), abre esa pestaña.
+  // Si llegan con ?filtro=sincosto (desde Ganancias, por ejemplo), abre ese filtro.
   useEffect(() => {
     const f = new URLSearchParams(window.location.search).get("filtro");
-    if (f === "reabastecer" || f === "inactivos" || f === "sincosto") setFiltro(f);
+    if (f === "inactivos" || f === "sincosto") setFiltro(f);
   }, []);
   const [texto, setTexto] = useState("");
   const [buscar, setBuscar] = useState("");
@@ -94,6 +94,10 @@ function Inventario() {
   );
   const datos = todos && estante ? todos.filter((p) => (estante === "-" ? !p.estante : p.estante === estante)) : todos;
   const contadores = useContadores(delServidor);
+  // Lo que cambie aquí (llegó mercancía, cambió el mínimo...) también cambia los números del menú.
+  useEffect(() => {
+    if (delServidor) actualizarContadores();
+  }, [delServidor]);
 
   return (
     <>
@@ -160,34 +164,17 @@ function Inventario() {
 
       <Aviso>{error}</Aviso>
 
-      {filtro === "reabastecer" && datos && datos.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-minimo/40 bg-minimo/10 px-5 py-3.5">
-          <p className="text-[15px] font-semibold text-alerta">
-            Estos productos llegaron a su mínimo. Arma el pedido con lo que te recomienda la app.
-          </p>
-          <Link
-            href="/inventario/reabastecer"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-acento px-4 text-[15px] font-semibold text-sobre-color hover:bg-acento-2"
-          >
-            Armar el pedido
-            <Icono nombre="flecha" tamano={16} />
-          </Link>
-        </div>
-      )}
-
       {datos && datos.length === 0 && (
         <Panel className="p-6 text-[15px] text-grafito">
           {estante
             ? "No hay productos en ese estante con este filtro."
             : buscar
             ? "No hay productos que coincidan con la búsqueda."
-            : filtro === "reabastecer"
-              ? "Nada por reabastecer: todo está arriba de su mínimo."
-              : filtro === "inactivos"
-                ? "No hay productos desactivados."
-                : filtro === "sincosto"
-                  ? "Todos tus productos ya tienen costo."
-                  : "Todavía no hay productos. Agrega el primero con Nuevo producto."}
+            : filtro === "inactivos"
+              ? "No hay productos desactivados."
+              : filtro === "sincosto"
+                ? "Todos tus productos ya tienen costo."
+                : "Todavía no hay productos. Agrega el primero con Nuevo producto."}
         </Panel>
       )}
 
@@ -258,13 +245,12 @@ function FilaProducto({
           <p className="text-[16px] font-semibold text-tinta">{p.nombre}</p>
           {detalle && <p className="text-[14px] text-grafito">{detalle}</p>}
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {donde ? (
+            {/* Solo se muestra cuando tiene; "Sin ubicación" en cada renglón era puro ruido. */}
+            {donde && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-tinta-suave px-2.5 py-0.5 text-[13px] font-semibold text-tinta">
                 <Icono nombre="inventario" tamano={13} className="text-acento" />
                 {donde}
               </span>
-            ) : (
-              <span className="text-[13px] text-grafito">Sin ubicación</span>
             )}
             {(p.esAntibiotico || p.requiereReceta) && (
               <span className="inline-flex items-center rounded-full bg-minimo/14 px-2.5 py-0.5 text-[13px] font-semibold text-alerta">
@@ -1016,7 +1002,7 @@ function FormularioProducto({
       ) : (
         <span className="hidden md:block" />
       )}
-      <Campo etiqueta="Stock mínimo" ayuda="Al llegar a este número sale en Por reabastecer">
+      <Campo etiqueta="Mínimo" ayuda="Cuando queden estas piezas o menos, sale en Por reabastecer">
         <Entrada type="number" min="0" step="1" value={form.stockMinimo} onChange={texto("stockMinimo")} />
       </Campo>
       {!producto && Number(form.existencia) > 0 && (
@@ -1037,7 +1023,7 @@ function FormularioProducto({
         <CamposUbicacion valor={form} onChange={(u) => setForm((f) => ({ ...f, ...u }))} productoId={producto?.id} />
       </div>
       <fieldset className="flex flex-col gap-2 md:col-span-2">
-        <legend className="mb-1 text-[14px] font-semibold text-tinta">Control</legend>
+        <legend className="mb-1 text-[14px] font-semibold text-tinta">Receta</legend>
         <label className="flex items-center gap-2 text-[15px]">
           <input
             type="checkbox"

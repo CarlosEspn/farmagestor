@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Icono } from "@/components/iconos";
 import { datosPaciente, EnlaceBoton } from "@/components/consultorio";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Entrada, Panel } from "@/components/ui";
@@ -39,6 +40,7 @@ function RegistroDiario() {
           <p className="mt-1 text-[15px] text-grafito">Registro diario de pacientes, {fechaLarga(dia)}.</p>
         </div>
         <EnlaceBoton href="/consultas/nueva" primario>
+          <Icono nombre="mas" tamano={18} />
           Nueva consulta
         </EnlaceBoton>
       </header>

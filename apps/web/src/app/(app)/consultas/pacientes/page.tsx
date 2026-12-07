@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Icono } from "@/components/iconos";
 import { datosPaciente, EncabezadoVolver, FormPaciente, usePacientes } from "@/components/consultorio";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Entrada, Panel } from "@/components/ui";
@@ -29,7 +30,14 @@ function Pacientes() {
         etiquetaVolver="Volver a las consultas"
         titulo="Pacientes"
         descripcion="El expediente de cada paciente con todas sus consultas en esta farmacia."
-        accion={!nuevo && <Boton onClick={() => setNuevo(true)}>Paciente nuevo</Boton>}
+        accion={
+          !nuevo && (
+            <Boton onClick={() => setNuevo(true)}>
+              <Icono nombre="mas" tamano={18} />
+              Paciente nuevo
+            </Boton>
+          )
+        }
       />
 
       {nuevo && (

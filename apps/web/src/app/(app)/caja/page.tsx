@@ -713,6 +713,123 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
               </ul>
             )}
           </Panel>
+
+          {antibioticos.length > 0 && (
+            // Va abajo de los productos y no en el panel de cobro, para que el botón Cobrar siempre se vea.
+            // min-w-0: sin esto, el nombre más largo de la lista de médicos ensancha el recuadro y se sale.
+            <fieldset className="grid min-w-0 gap-3 rounded-2xl border border-minimo/50 bg-superficie p-4 md:grid-cols-2">
+              <legend className="px-1 text-[15px] font-semibold text-alerta">Receta del antibiótico</legend>
+              <p className="text-[14px] text-alerta md:col-span-2">
+                {listaNombres(antibioticos.map((r) => r.producto.nombre))}{" "}
+                {antibioticos.length === 1 ? "es antibiótico: anota quién lo recetó" : "son antibióticos: anota quién los recetó"}{" "}
+                para el libro de antibióticos.
+              </p>
+              {recetaCargada && (
+                <p className="rounded-lg bg-tinta-suave/60 px-3 py-2 text-[14px] text-texto md:col-span-2">
+                  Receta folio {recetaCargada.folio} del consultorio. Recetó{" "}
+                  <span className="font-semibold text-tinta">{recetaCargada.medicoNombre}</span>
+                  {recetaCargada.medicoCedula && `, cédula ${recetaCargada.medicoCedula}`}, el {fechaLarga(recetaCargada.fecha)}.
+                </p>
+              )}
+              {!recetaCargada && hayMedicos && (
+                <Campo
+                  etiqueta="Médico que recetó"
+                  ayuda={
+                    receta.medico.startsWith("o:") || receta.medico === "nuevo"
+                      ? "Las recetas de otros médicos y de otras farmacias no llevan folio: solo se anotan los datos del médico."
+                      : undefined
+                  }
+                >
+                  <Selector value={receta.medico} onChange={(e) => elegirMedico(e.target.value)} className="w-full min-w-0">
+                    <option value="">Elige al médico</option>
+                    {medicos.deLaFarmacia.length > 0 && (
+                      <optgroup label="Doctores de tu farmacia">
+                        {medicos.deLaFarmacia.map((d) => (
+                          <option key={d.id} value={`f:${d.id}`}>
+                            {d.nombre} (cédula {d.cedula})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {medicos.otros.length > 0 && (
+                      <optgroup label="Médicos que ya registraste">
+                        {medicos.otros.map((m) => (
+                          <option key={m.cedula} value={`o:${m.cedula}`}>
+                            {m.nombre} (cédula {m.cedula})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <option value="nuevo">Otro médico: escribir sus datos</option>
+                  </Selector>
+                </Campo>
+              )}
+              {doctorElegido && <FolioEnReceta onCargar={cargarReceta} />}
+              {escribirMedico && !(recetaCargada?.medicoCedula) && (
+                <>
+                  <Campo etiqueta={hayMedicos || recetaCargada ? "Nombre del médico" : "Médico que recetó"}>
+                    <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
+                  </Campo>
+                  <Campo etiqueta="Cédula profesional">
+                    <Entrada value={receta.medicoCedula} onChange={(e) => setReceta((r) => ({ ...r, medicoCedula: e.target.value }))} />
+                  </Campo>
+                </>
+              )}
+              {!recetaCargada && (
+                <Campo etiqueta="Fecha de la receta">
+                  <Entrada
+                    type="date"
+                    max={hoy()}
+                    value={receta.fechaReceta}
+                    onChange={(e) => setReceta((r) => ({ ...r, fechaReceta: e.target.value }))}
+                  />
+                </Campo>
+              )}
+              <div role="radiogroup" aria-label="Qué se hace con la receta" className="grid gap-1.5 sm:grid-cols-2 md:col-span-2">
+                <span className="text-[14px] font-semibold text-tinta sm:col-span-2">¿Qué pasa con la receta?</span>
+                {(
+                  [
+                    [true, "Me la quedo", "Se surtió todo lo recetado"],
+                    [false, "La sello y la regreso", "Le falta surtir: anota la cantidad y la fecha en la receta"],
+                  ] as const
+                ).map(([valor, titulo, detalle]) => (
+                  <label
+                    key={titulo}
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2 ${
+                      receta.retenida === valor ? "border-acento bg-tinta-suave/60" : "border-linea bg-superficie"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="receta-retenida"
+                      checked={receta.retenida === valor}
+                      onChange={() => setReceta((r) => ({ ...r, retenida: valor }))}
+                      className="mt-1 accent-acento"
+                    />
+                    <span>
+                      <span className="block text-[14px] font-semibold text-tinta">{titulo}</span>
+                      <span className="block text-[13px] text-grafito">{detalle}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!receta.retenida && domicilioDeCuenta && (
+                <p className="text-[13px] text-grafito md:col-span-2">
+                  Domicilio del médico: <span className="font-semibold text-tinta">{domicilioDeCuenta}</span>
+                </p>
+              )}
+              {!receta.retenida && !recetaCargada && !domicilioDeCuenta && (
+                <div className="md:col-span-2">
+                  <Campo etiqueta="Domicilio del médico" ayuda="Viene impreso en la receta. Se pide cuando la receta no se queda.">
+                    <Entrada
+                      value={receta.medicoDomicilio}
+                      onChange={(e) => setReceta((r) => ({ ...r, medicoDomicilio: e.target.value }))}
+                    />
+                  </Campo>
+                </div>
+              )}
+            </fieldset>
+          )}
         </div>
 
         <Panel className="flex flex-col gap-5 rounded-3xl p-6 lg:sticky lg:top-6">
@@ -805,120 +922,6 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
                 </p>
               )}
             </div>
-          )}
-
-          {antibioticos.length > 0 && (
-            // min-w-0: sin esto, el nombre más largo de la lista de médicos ensancha el recuadro y se sale del panel.
-            <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-minimo/40 bg-minimo/5 p-3">
-              <legend className="px-1 text-[14px] font-semibold text-alerta">Receta del antibiótico</legend>
-              <p className="text-[13px] text-alerta">
-                {listaNombres(antibioticos.map((r) => r.producto.nombre))}{" "}
-                {antibioticos.length === 1 ? "es antibiótico: anota quién lo recetó" : "son antibióticos: anota quién los recetó"}{" "}
-                para el libro de antibióticos.
-              </p>
-              {recetaCargada && (
-                <p className="rounded-lg bg-superficie px-3 py-2 text-[14px] text-texto">
-                  Receta folio {recetaCargada.folio} del consultorio. Recetó{" "}
-                  <span className="font-semibold text-tinta">{recetaCargada.medicoNombre}</span>
-                  {recetaCargada.medicoCedula && `, cédula ${recetaCargada.medicoCedula}`}, el {fechaLarga(recetaCargada.fecha)}.
-                </p>
-              )}
-              {!recetaCargada && hayMedicos && (
-                <Campo
-                  etiqueta="Médico que recetó"
-                  ayuda={
-                    receta.medico.startsWith("o:") || receta.medico === "nuevo"
-                      ? "Las recetas de otros médicos y de otras farmacias no llevan folio: solo se anotan los datos del médico."
-                      : undefined
-                  }
-                >
-                  <Selector value={receta.medico} onChange={(e) => elegirMedico(e.target.value)} className="w-full min-w-0">
-                    <option value="">Elige al médico</option>
-                    {medicos.deLaFarmacia.length > 0 && (
-                      <optgroup label="Doctores de tu farmacia">
-                        {medicos.deLaFarmacia.map((d) => (
-                          <option key={d.id} value={`f:${d.id}`}>
-                            {d.nombre} (cédula {d.cedula})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {medicos.otros.length > 0 && (
-                      <optgroup label="Médicos que ya registraste">
-                        {medicos.otros.map((m) => (
-                          <option key={m.cedula} value={`o:${m.cedula}`}>
-                            {m.nombre} (cédula {m.cedula})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <option value="nuevo">Otro médico: escribir sus datos</option>
-                  </Selector>
-                </Campo>
-              )}
-              {doctorElegido && <FolioEnReceta onCargar={cargarReceta} />}
-              {escribirMedico && !(recetaCargada?.medicoCedula) && (
-                <>
-                  <Campo etiqueta={hayMedicos || recetaCargada ? "Nombre del médico" : "Médico que recetó"}>
-                    <Entrada value={receta.medicoNombre} onChange={(e) => setReceta((r) => ({ ...r, medicoNombre: e.target.value }))} />
-                  </Campo>
-                  <Campo etiqueta="Cédula profesional">
-                    <Entrada value={receta.medicoCedula} onChange={(e) => setReceta((r) => ({ ...r, medicoCedula: e.target.value }))} />
-                  </Campo>
-                </>
-              )}
-              {!recetaCargada && (
-                <Campo etiqueta="Fecha de la receta">
-                  <Entrada
-                    type="date"
-                    max={hoy()}
-                    value={receta.fechaReceta}
-                    onChange={(e) => setReceta((r) => ({ ...r, fechaReceta: e.target.value }))}
-                  />
-                </Campo>
-              )}
-              <div role="radiogroup" aria-label="Qué se hace con la receta" className="flex flex-col gap-1.5">
-                <span className="text-[14px] font-semibold text-tinta">¿Qué pasa con la receta?</span>
-                {(
-                  [
-                    [true, "Me la quedo", "Se surtió todo lo recetado"],
-                    [false, "La sello y la regreso", "Le falta surtir: anota la cantidad y la fecha en la receta"],
-                  ] as const
-                ).map(([valor, titulo, detalle]) => (
-                  <label
-                    key={titulo}
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2 ${
-                      receta.retenida === valor ? "border-acento bg-tinta-suave/60" : "border-linea bg-superficie"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="receta-retenida"
-                      checked={receta.retenida === valor}
-                      onChange={() => setReceta((r) => ({ ...r, retenida: valor }))}
-                      className="mt-1 accent-acento"
-                    />
-                    <span>
-                      <span className="block text-[14px] font-semibold text-tinta">{titulo}</span>
-                      <span className="block text-[13px] text-grafito">{detalle}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              {!receta.retenida && domicilioDeCuenta && (
-                <p className="text-[13px] text-grafito">
-                  Domicilio del médico: <span className="font-semibold text-tinta">{domicilioDeCuenta}</span>
-                </p>
-              )}
-              {!receta.retenida && !recetaCargada && !domicilioDeCuenta && (
-                <Campo etiqueta="Domicilio del médico" ayuda="Viene impreso en la receta. Se pide cuando la receta no se queda.">
-                  <Entrada
-                    value={receta.medicoDomicilio}
-                    onChange={(e) => setReceta((r) => ({ ...r, medicoDomicilio: e.target.value }))}
-                  />
-                </Campo>
-              )}
-            </fieldset>
           )}
 
           {conReceta.length > 0 && (

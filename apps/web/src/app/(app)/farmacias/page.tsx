@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { Icono } from "@/components/iconos";
 import { LogoFarmacia } from "@/components/logo-farmacia";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } from "@/components/ui";
@@ -48,7 +49,14 @@ function Farmacias() {
       <Encabezado
         titulo="Farmacias"
         descripcion="Entra a una farmacia para editar sus datos, su logo y a todo su equipo."
-        accion={!creando && <Boton onClick={() => setCreando(true)}>Nueva farmacia</Boton>}
+        accion={
+          !creando && (
+            <Boton onClick={() => setCreando(true)}>
+              <Icono nombre="mas" tamano={18} />
+              Nueva farmacia
+            </Boton>
+          )
+        }
       />
 
       {creando && <NuevaFarmacia onCancelar={() => setCreando(false)} />}

@@ -3,32 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Icono } from "@/components/iconos";
-import { Aviso, Boton, Campo, claseOpcion, Entrada, Selector } from "@/components/ui";
+import { Aviso, Boton, Campo, Entrada, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
 import { DIAS, nombreParaElegir, type Proveedor } from "@/lib/pedidos";
 import { descripcion, type Producto } from "@/lib/productos";
 import { textoError } from "@/lib/use-mensaje";
-
-/** Pedidos / Proveedores, arriba de esas dos pantallas. */
-export function PestanasCompras({ actual }: { actual: "pedidos" | "proveedores" }) {
-  return (
-    <nav aria-label="Pedidos y proveedores" className="vidrio mb-5 flex w-fit flex-wrap gap-1 rounded-2xl p-1">
-      <Link href="/inventario/pedidos" aria-current={actual === "pedidos" ? "page" : undefined} className={claseOpcion(actual === "pedidos")}>
-        Pedidos
-      </Link>
-      <Link
-        href="/inventario/proveedores"
-        aria-current={actual === "proveedores" ? "page" : undefined}
-        className={claseOpcion(actual === "proveedores")}
-      >
-        Proveedores
-      </Link>
-      <Link href="/inventario/reabastecer" className={claseOpcion(false)}>
-        Por reabastecer
-      </Link>
-    </nav>
-  );
-}
 
 // ---------- Proveedores ----------
 
@@ -262,7 +241,7 @@ export function AgregarProducto({ onAgregar, excluir }: { onAgregar: (p: Product
           type="search"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder="Agregar otro producto: busca por nombre, sustancia o código"
+          placeholder="Agregar producto: busca por nombre, sustancia o código"
           aria-label="Agregar producto al pedido"
           className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-texto outline-none placeholder:text-grafito/70"
         />

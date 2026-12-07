@@ -116,11 +116,11 @@ function Contenido({ datos }: { datos: Respuesta }) {
       {/* minmax(0,…): sin esto, en el celular la tabla ancha estira la página hacia un lado. */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <TablaProductos productos={datos.productos} />
-        <div className="flex flex-col gap-6">
-          <TablaCajeros cajeros={datos.cajeros} />
-          {datos.conPerdida.length > 0 && <ConPerdida lista={datos.conPerdida} />}
-        </div>
+        <TablaCajeros cajeros={datos.cajeros} />
       </div>
+
+      {/* Va a lo ancho: con una lista larga a un lado quedaba un hueco grande. */}
+      {datos.conPerdida.length > 0 && <ConPerdida lista={datos.conPerdida} />}
 
       <Inventario inv={datos.inventario} />
     </div>
@@ -415,9 +415,9 @@ function ConPerdida({ lista }: { lista: Respuesta["conPerdida"] }) {
         </h2>
         <p className="text-[14px] text-grafito">Hoy te cuestan más de lo que los vendes. Revisa su precio en Inventario.</p>
       </div>
-      <ul className="divide-y divide-linea text-[14px]">
+      <ul className="grid gap-x-8 text-[14px] lg:grid-cols-2">
         {lista.map((p) => (
-          <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-2">
+          <li key={p.id} className="flex flex-col gap-0.5 border-t border-linea py-2">
             <span className="font-semibold text-tinta">{descripcion(p)}</span>
             <span className="text-grafito">
               Cuesta {pesos(p.costo)}, se vende en {pesos(p.precio)}:{" "}

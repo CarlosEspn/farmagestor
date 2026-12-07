@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FormularioProveedor, PestanasCompras } from "@/components/pedidos";
+import { FormularioProveedor } from "@/components/pedidos";
 import { Icono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Encabezado, Etiqueta, Panel } from "@/components/ui";
@@ -51,7 +51,6 @@ function Proveedores() {
           )
         }
       />
-      <PestanasCompras actual="proveedores" />
       <Aviso>{error}</Aviso>
       {mensaje && (
         <div className="mb-4">

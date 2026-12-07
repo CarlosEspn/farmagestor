@@ -62,6 +62,22 @@ function Estructura({ children }: { children: React.ReactNode }) {
     return n > 0 ? <Contador n={n} tono={contadores.caducados > 0 ? "peligro" : "alerta"} /> : null;
   };
 
+  /** Con la sección cerrada, un punto avisa que adentro hay algo pendiente (caducado, por caducar o por reabastecer). */
+  const avisoCerrada = (hijos?: { contador?: ClaveContador }[]) => {
+    if (!contadores || !hijos) return null;
+    const claves = hijos.map((h) => h.contador);
+    const peligro = claves.includes("caducidades") && contadores.caducados > 0;
+    const alerta =
+      (claves.includes("caducidades") && contadores.porCaducar > 0) || (claves.includes("reabastecer") && contadores.reabastecer > 0);
+    if (!peligro && !alerta) return null;
+    return (
+      <span className="ml-auto flex items-center" title="Hay algo pendiente adentro">
+        <span className={`size-2.5 rounded-full ${peligro ? "bg-agotado" : "bg-minimo"}`} aria-hidden />
+        <span className="sr-only">Hay algo pendiente</span>
+      </span>
+    );
+  };
+
   // La opción más específica que coincide (para no marcar "Inventario" y "Por caducar" a la vez como página actual).
   const todas = secciones.flatMap((s) => [s.href, ...(s.hijos ?? []).map((h) => h.href)]);
   const actual = todas.filter((href) => dentroDe(pathname, href)).sort((a, b) => b.length - a.length)[0];
@@ -87,9 +103,10 @@ function Estructura({ children }: { children: React.ReactNode }) {
 
           <div
             id="menu-principal"
-            className={`${menuAbierto ? "flex" : "hidden"} max-h-[calc(100vh-110px)] flex-col overflow-y-auto pt-3 md:flex md:max-h-none md:min-h-0 md:flex-1 md:pt-0`}
+            className={`${menuAbierto ? "flex" : "hidden"} max-h-[calc(100vh-110px)] flex-col overflow-y-auto pt-3 md:flex md:max-h-none md:min-h-0 md:flex-1 md:overflow-visible md:pt-0`}
           >
-            <nav aria-label="Menú principal" className="flex-1">
+            {/* Si el menú no cabe, solo él se recorre: tu nombre y "Cerrar sesión" siempre se ven abajo. */}
+            <nav aria-label="Menú principal" className="md:-mx-1 md:min-h-0 md:flex-1 md:overflow-y-auto md:px-1">
               <ul className="flex flex-col gap-1">
                 {secciones.map((s) => {
                   const enSeccion = dentroDe(pathname, s.href);
@@ -107,8 +124,10 @@ function Estructura({ children }: { children: React.ReactNode }) {
                         <Icono nombre={s.icono} />
                         {s.nombre}
                         {s.etapa && <span className="ml-auto text-[12px] opacity-70">Pronto</span>}
+                        {!enSeccion && avisoCerrada(s.hijos)}
                       </Link>
-                      {s.hijos && (
+                      {/* Las opciones de adentro solo se ven estando en la sección, para que el menú no sea tan largo. */}
+                      {s.hijos && enSeccion && (
                         <ul className="mt-1 flex flex-col gap-0.5">
                           {s.hijos.map((h) => (
                             <li key={h.href}>
@@ -134,31 +153,33 @@ function Estructura({ children }: { children: React.ReactNode }) {
               </ul>
             </nav>
 
-            <BotonesTema />
+            <div className="shrink-0">
+              <BotonesTema />
 
-            <div className="mt-3 flex items-center gap-3 px-1.5 pt-1">
-              {perfil.farmacia ? (
-                <LogoFarmacia farmacia={perfil.farmacia} tamano={38} />
-              ) : (
-                <span className="grid size-[38px] shrink-0 place-items-center rounded-full bg-tinta-suave text-[13px] font-bold text-tinta">
-                  {iniciales(perfil.nombre)}
+              <div className="mt-3 flex items-center gap-3 px-1.5 pt-1">
+                {perfil.farmacia ? (
+                  <LogoFarmacia farmacia={perfil.farmacia} tamano={38} />
+                ) : (
+                  <span className="grid size-[38px] shrink-0 place-items-center rounded-full bg-tinta-suave text-[13px] font-bold text-tinta">
+                    {iniciales(perfil.nombre)}
+                  </span>
+                )}
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-[14px] font-bold text-tinta">{perfil.nombre}</span>
+                  <span className="truncate text-[13px] text-grafito">
+                    {NOMBRE_ROL[perfil.rol]}
+                    {perfil.farmacia ? `, ${perfil.farmacia.nombre}` : " de la plataforma"}
+                  </span>
                 </span>
-              )}
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[14px] font-bold text-tinta">{perfil.nombre}</span>
-                <span className="truncate text-[13px] text-grafito">
-                  {NOMBRE_ROL[perfil.rol]}
-                  {perfil.farmacia ? `, ${perfil.farmacia.nombre}` : " de la plataforma"}
-                </span>
-              </span>
+              </div>
+              <button
+                onClick={salir}
+                className="mt-2 flex min-h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-semibold text-grafito hover:bg-tinta-suave hover:text-tinta"
+              >
+                <Icono nombre="salir" tamano={18} />
+                Cerrar sesión
+              </button>
             </div>
-            <button
-              onClick={salir}
-              className="mt-2 flex min-h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-semibold text-grafito hover:bg-tinta-suave hover:text-tinta"
-            >
-              <Icono nombre="salir" tamano={18} />
-              Cerrar sesión
-            </button>
           </div>
         </div>
       </aside>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { claseOpcion, Entrada, GrupoOpciones, Selector } from "@/components/ui";
 import { api, NOMBRE_ROL, type Rol } from "@/lib/api";
 import { aCentavos, hora, pesos, type FormaPago } from "@/lib/dinero";
@@ -316,19 +316,27 @@ export function EncabezadoSupervision({
   descripcion: string;
   filtros: Filtros | null;
 }) {
+  // En el celular las pestañas se recorren de lado: la de esta pantalla se acomoda a la vista.
+  const pestanas = useRef<HTMLElement>(null);
+  useEffect(() => {
+    pestanas.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [actual]);
   return (
     <>
       <header className="mb-5">
         <h1 className="text-[30px] leading-tight font-bold text-tinta">{titulo}</h1>
         <p className="mt-1.5 max-w-[70ch] text-[15px] text-grafito">{descripcion}</p>
       </header>
-      <nav aria-label="Secciones de supervisión" className="vidrio mb-4 flex flex-wrap gap-1 rounded-2xl p-1">
+      {/* Pestañas subrayadas para cambiar de pantalla; los botones redondos de abajo son filtros. Se conservan los días elegidos. */}
+      <nav ref={pestanas} aria-label="Secciones de supervisión" className="mb-5 flex gap-1 overflow-x-auto border-b border-linea">
         {PESTANAS.map((p) => (
           <Link
             key={p.href}
             href={filtros ? ligaSupervision(p.href, filtros) : p.href}
             aria-current={actual === p.href ? "page" : undefined}
-            className={claseOpcion(actual === p.href)}
+            className={`-mb-px shrink-0 border-b-2 px-3 pt-1 pb-2.5 text-[15px] font-semibold whitespace-nowrap transition-colors ${
+              actual === p.href ? "border-acento text-tinta" : "border-transparent text-grafito hover:border-linea hover:text-tinta"
+            }`}
           >
             {p.nombre}
           </Link>

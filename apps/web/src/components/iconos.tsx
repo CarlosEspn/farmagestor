@@ -25,9 +25,11 @@ export type NombreIcono =
   | "ojo"
   | "historial"
   | "alerta"
-  | "ajustes";
+  | "ajustes"
+  | "listo";
 
 const trazos: Record<NombreIcono, React.ReactNode> = {
+  listo: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   inicio: (
     <>
       <path d="M4 11l8-7 8 7" />
