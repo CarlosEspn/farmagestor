@@ -83,6 +83,8 @@ export interface Contadores {
   sinCosto: number;
   /** Pedidos a proveedores que todavía no llegan. */
   pedidosPorLlegar: number;
+  /** Con cuántos meses de anticipación avisa la farmacia lo que va a caducar. */
+  mesesCaducidad: number;
 }
 
 /** Cuánto se gana por pieza y qué parte del precio es. null si falta el costo o el precio. */

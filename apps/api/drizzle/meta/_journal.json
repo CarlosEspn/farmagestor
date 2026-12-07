@@ -78,6 +78,13 @@
       "when": 1796545871359,
       "tag": "0010_proveedores_y_pedidos",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796621073193,
+      "tag": "0011_configuracion",
+      "breakpoints": true
     }
   ]
 }

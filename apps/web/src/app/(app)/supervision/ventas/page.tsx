@@ -14,6 +14,7 @@ import {
   useFiltros,
   type VentaSupervision,
 } from "@/components/supervision";
+import { Icono } from "@/components/iconos";
 import { Aviso, Boton, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import { imprimirTicket, type Ticket } from "@/lib/caja";
@@ -45,7 +46,17 @@ export default function VentasSupervisionPage() {
 function Ventas() {
   const { filtros, cambiar, consulta } = useFiltros("estado");
   const empleados = useEmpleados();
-  const { datos, error, recargar } = useDatosSupervision<Respuesta>("/supervision/ventas", consulta);
+  // Buscar un folio o un número de autorización: se busca en todas las fechas.
+  const [texto, setTexto] = useState("");
+  const [buscar, setBuscar] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setBuscar(texto.trim()), 350);
+    return () => clearTimeout(t);
+  }, [texto]);
+  const { datos, error, recargar } = useDatosSupervision<Respuesta>(
+    "/supervision/ventas",
+    consulta === null ? null : buscar ? `${consulta}&buscar=${encodeURIComponent(buscar)}` : consulta,
+  );
   const [mensaje, setMensaje] = useMensaje(6000);
   const variosDias = !!filtros && filtros.desde !== filtros.hasta;
 
@@ -75,6 +86,17 @@ function Ventas() {
           </GrupoOpciones>
         </BarraFiltros>
       )}
+      <label className="vidrio mb-4 flex max-w-xl items-center gap-2.5 rounded-xl px-3.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-acento">
+        <Icono nombre="buscar" tamano={18} className="shrink-0 text-grafito" />
+        <input
+          type="search"
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          placeholder="Buscar por folio o número de autorización del voucher"
+          aria-label="Buscar venta por folio o número de autorización"
+          className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-texto outline-none placeholder:text-grafito/70"
+        />
+      </label>
       <Aviso>{error}</Aviso>
       {mensaje && (
         <div className="mb-4">
@@ -84,7 +106,9 @@ function Ventas() {
 
       {datos && (
         <>
-          <p className="mb-3 text-[16px] font-semibold text-tinta first-letter:uppercase">{textoRango(datos.desde, datos.hasta)}</p>
+          <p className="mb-3 text-[16px] font-semibold text-tinta first-letter:uppercase">
+            {buscar ? `Ventas con folio o autorización «${buscar}», de cualquier fecha` : textoRango(datos.desde, datos.hasta)}
+          </p>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
             <Cifra titulo="Vendido" valor={pesos(datos.resumen.vendido)} />
             <Cifra titulo="Ventas cobradas" valor={datos.resumen.cobradas} />
@@ -149,6 +173,7 @@ function FilaVenta({
           <span className="block truncate text-[15px] font-semibold text-tinta">{v.cajero}</span>
           <span className="block text-[13px] text-grafito">
             {v.piezas} {v.piezas === 1 ? "pieza" : "piezas"}, {nombreFormaPago(v.formaPago).toLowerCase()}
+            {v.referenciaPago ? ` (${v.formaPago === "TARJETA" ? "aut." : "ref."} ${v.referenciaPago})` : ""}
             {v.recetaFolio ? `, receta ${v.recetaFolio}` : ""}
           </span>
         </span>
@@ -215,7 +240,8 @@ function DetalleVenta({ venta: v, onCancelada }: { venta: VentaSupervision; onCa
           </ul>
           <p className="text-[14px] text-grafito">
             Cobró {ticket.cajero} a las {hora(ticket.creadoEn)}, {nombreFormaPago(ticket.formaPago).toLowerCase()}
-            {ticket.efectivoRecibido ? `: pagó con ${pesos(ticket.efectivoRecibido)} y se le dio ${pesos(ticket.cambio ?? 0)} de cambio` : ""}.
+            {ticket.efectivoRecibido ? `: pagó con ${pesos(ticket.efectivoRecibido)} y se le dio ${pesos(ticket.cambio ?? 0)} de cambio` : ""}
+            {ticket.referenciaPago ? ` (${ticket.formaPago === "TARJETA" ? "autorización" : "referencia"} ${ticket.referenciaPago})` : ""}.
           </p>
           <div className="flex flex-wrap gap-2">
             <Boton variante="secundario" onClick={() => imprimirTicket(v.id)}>

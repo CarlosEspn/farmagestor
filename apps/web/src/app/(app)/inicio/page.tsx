@@ -582,11 +582,12 @@ function porHora(ventas: VentaResumen[]) {
 const etiquetaHora = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "a. m." : "p. m."}`;
 
 function textoCaducidades(c: Contadores) {
-  if (c.caducados === 0 && c.porCaducar === 0) return "Nada caducado ni por caducar en los próximos 3 meses";
+  // Los meses de aviso los elige la farmacia en Configuración.
+  const plazo = c.mesesCaducidad === 1 ? "el próximo mes" : `los próximos ${c.mesesCaducidad ?? 3} meses`;
+  if (c.caducados === 0 && c.porCaducar === 0) return `Nada caducado ni por caducar en ${plazo}`;
   const partes = [];
   if (c.caducados > 0) partes.push(`${c.caducados} ${c.caducados === 1 ? "lote ya caducó" : "lotes ya caducaron"}`);
-  if (c.porCaducar > 0)
-    partes.push(`${c.porCaducar} ${c.porCaducar === 1 ? "caduca" : "caducan"} en los próximos 3 meses`);
+  if (c.porCaducar > 0) partes.push(`${c.porCaducar} ${c.porCaducar === 1 ? "caduca" : "caducan"} en ${plazo}`);
   return partes.join(" y ");
 }
 

@@ -134,12 +134,18 @@ export default function TicketPage() {
             <span>{pesos(venta.cambio)}</span>
           </p>
         )}
+        {venta.referenciaPago && (
+          <p className="flex justify-between">
+            <span>{venta.formaPago === "TARJETA" ? "Autorización" : "Referencia"}</span>
+            <span>{venta.referenciaPago}</span>
+          </p>
+        )}
         <p className="mt-1">
           {piezas} {piezas === 1 ? "artículo" : "artículos"}
         </p>
 
         <Linea />
-        <p className="text-center">Gracias por su compra</p>
+        <p className="text-center whitespace-pre-line">{venta.pieTicket || "Gracias por su compra"}</p>
         <p className="text-center text-[11px]">Conserve su ticket para cualquier aclaración</p>
       </article>
     </div>

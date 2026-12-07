@@ -32,8 +32,9 @@ export class SupervisionController {
     @Query('hasta') hasta?: string,
     @Query('usuario') usuario?: string,
     @Query('estado') estado?: string,
+    @Query('buscar') buscar?: string,
   ) {
-    return this.supervision.ventas(user, { desde, hasta, usuario, estado });
+    return this.supervision.ventas(user, { desde, hasta, usuario, estado, buscar });
   }
 
   @Get('cortes')

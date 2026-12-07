@@ -12,6 +12,7 @@ export const TIPOS_EVENTO = [
   'VENTA_VACIADA',
   'TURNO_ABIERTO',
   'TURNO_CERRADO',
+  'CONFIGURACION_CAMBIADA',
   // Inventario
   'PRODUCTO_NUEVO',
   'PRODUCTO_EDITADO',
@@ -66,7 +67,7 @@ export const GRUPOS_EVENTO: Record<string, readonly TipoEvento[]> = {
     'PEDIDO_RECIBIDO',
   ],
   consultorio: ['PACIENTE_NUEVO', 'PACIENTE_EDITADO', 'CONSULTA', 'CONSULTA_EDITADA', 'RECETA', 'CONSULTA_VISTA'],
-  equipo: ['USUARIO_NUEVO', 'USUARIO_EDITADO', 'SESION'],
+  equipo: ['USUARIO_NUEVO', 'USUARIO_EDITADO', 'SESION', 'CONFIGURACION_CAMBIADA'],
 };
 
 export interface Evento {

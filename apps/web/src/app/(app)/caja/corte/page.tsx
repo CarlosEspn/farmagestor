@@ -6,6 +6,7 @@ import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Entrada, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Corte, Turno } from "@/lib/caja";
+import { useAjustes } from "@/lib/configuracion";
 import { aCentavos, fechaHora, pesos } from "@/lib/dinero";
 import { useSesion } from "@/lib/sesion";
 import { textoError } from "@/lib/use-mensaje";
@@ -22,7 +23,11 @@ function CorteDeCaja() {
   const [turno, setTurno] = useState<Turno | null | undefined>(undefined);
   const [corte, setCorte] = useState<Corte | null>(null);
   const [contado, setContado] = useState("");
+  const [terminal, setTerminal] = useState("");
   const [nota, setNota] = useState("");
+  const { ajustes } = useAjustes();
+  // Si la farmacia cuadra la terminal y hubo cobros con tarjeta, se pide lo que dice su reporte.
+  const pideTerminal = !!turno && ajustes.cuadrarTerminal && aCentavos(turno.tarjeta) > 0;
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -38,7 +43,10 @@ function CorteDeCaja() {
     setError("");
     try {
       setCorte(
-        await api<Corte>("/caja/turno/cerrar", { method: "POST", body: { efectivoContado: Number(contado), nota } }),
+        await api<Corte>("/caja/turno/cerrar", {
+          method: "POST",
+          body: { efectivoContado: Number(contado), tarjetaTerminal: pideTerminal ? Number(terminal) : null, nota },
+        }),
       );
     } catch (err) {
       setError(textoError(err, "No se pudo cerrar el turno"));
@@ -98,10 +106,31 @@ function CorteDeCaja() {
                 />
               </Campo>
               {contado !== "" && <Diferencia esperado={turno.efectivoEsperado} contado={contado} />}
+              {pideTerminal && (
+                <>
+                  <Campo
+                    etiqueta="Total con tarjeta según la terminal"
+                    ayuda={`Saca el reporte o cierre del día en la terminal y escribe su total. La app dice ${pesos(turno.tarjeta)}.`}
+                  >
+                    <Entrada
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={terminal}
+                      onChange={(e) => setTerminal(e.target.value)}
+                      placeholder="0.00"
+                      className="h-11 text-[17px]"
+                      required
+                    />
+                  </Campo>
+                  {terminal !== "" && <Diferencia esperado={turno.tarjeta} contado={terminal} tarjeta />}
+                </>
+              )}
               <Campo etiqueta="Nota (opcional)">
                 <Entrada value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Algo que deba saber el gerente" />
               </Campo>
-              <Boton type="submit" disabled={enviando || contado === ""} className="h-12">
+              <Boton type="submit" disabled={enviando || contado === "" || (pideTerminal && terminal === "")} className="h-12">
                 {enviando ? "Cerrando…" : "Cerrar turno"}
               </Boton>
             </form>
@@ -145,12 +174,19 @@ function Resumen({ turno }: { turno: Turno }) {
   );
 }
 
-function Diferencia({ esperado, contado }: { esperado: string; contado: string }) {
+/** `tarjeta`: compara lo cobrado con tarjeta contra el reporte de la terminal. */
+function Diferencia({ esperado, contado, tarjeta = false }: { esperado: string; contado: string; tarjeta?: boolean }) {
   const d = aCentavos(contado) - aCentavos(esperado);
-  if (d === 0) return <p className="text-[16px] font-bold text-existe">La caja cuadra.</p>;
+  if (d === 0) return <p className="text-[16px] font-bold text-existe">{tarjeta ? "La terminal cuadra." : "La caja cuadra."}</p>;
   return (
     <p className={`text-[16px] font-bold ${d > 0 ? "text-minimo" : "text-agotado"}`}>
-      {d > 0 ? `Sobran ${pesos(d / 100)}` : `Faltan ${pesos(-d / 100)}`}
+      {tarjeta
+        ? d > 0
+          ? `La terminal dice ${pesos(d / 100)} más de lo que se cobró con tarjeta en la app`
+          : `La terminal dice ${pesos(-d / 100)} menos de lo que se cobró con tarjeta en la app`
+        : d > 0
+          ? `Sobran ${pesos(d / 100)}`
+          : `Faltan ${pesos(-d / 100)}`}
     </p>
   );
 }
@@ -175,6 +211,17 @@ function ResultadoCorte({ corte }: { corte: Corte }) {
           <div className="px-5 py-3">
             <Diferencia esperado={corte.efectivoEsperado} contado={corte.efectivoContado} />
           </div>
+          {corte.tarjetaTerminal !== null && (
+            <>
+              <div className="flex justify-between border-t border-linea px-5 py-3">
+                <dt className="text-grafito">Total de la terminal</dt>
+                <dd>{pesos(corte.tarjetaTerminal)}</dd>
+              </div>
+              <div className="px-5 py-3">
+                <Diferencia esperado={corte.tarjeta} contado={corte.tarjetaTerminal} tarjeta />
+              </div>
+            </>
+          )}
           {corte.nota && (
             <div className="px-5 pb-4 text-grafito">
               <dt className="sr-only">Nota</dt>

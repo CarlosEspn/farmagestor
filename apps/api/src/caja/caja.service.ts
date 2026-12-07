@@ -9,6 +9,7 @@ import {
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { SessionUser } from '../auth/session.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
+import { ajustesDe } from '../configuracion/ajustes.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
 import {
   consultas,
@@ -160,26 +161,36 @@ export class CajaService {
       const turno = await this.turnoAbiertoDe(tx, user, true);
       if (!turno) throw new ConflictException('No tienes un turno abierto');
       const resumen = await this.resumenTurno(tx, turno);
+      const ajustes = await ajustesDe(tx, turno.farmaciaId);
+      // Si la farmacia cuadra la terminal y hubo cobros con tarjeta, hace falta lo que dice su reporte.
+      if (ajustes.cuadrarTerminal && aCentavos(resumen.tarjeta) > 0 && dto.tarjetaTerminal === null) {
+        throw new BadRequestException('Escribe el total con tarjeta que dice el reporte de la terminal');
+      }
       const [cerrado] = await tx
         .update(turnosCaja)
         .set({
           cerradoEn: sql`now()`,
           efectivoEsperado: resumen.efectivoEsperado,
           efectivoContado: dto.efectivoContado.toFixed(2),
+          tarjetaEsperada: resumen.tarjeta,
+          tarjetaTerminal: dto.tarjetaTerminal === null ? null : dto.tarjetaTerminal.toFixed(2),
           notaCierre: dto.nota,
         })
         .where(eq(turnosCaja.id, turno.id))
         .returning();
       const diferencia = aCentavos(dto.efectivoContado) - aCentavos(resumen.efectivoEsperado);
+      const diferenciaTarjeta = dto.tarjetaTerminal === null ? null : aCentavos(dto.tarjetaTerminal) - aCentavos(resumen.tarjeta);
+      const comoQuedo = (d: number) =>
+        d === 0 ? ' (cuadró exacto)' : d < 0 ? ` (faltaron ${pesos(-d / 100)})` : ` (sobraron ${pesos(d / 100)})`;
       await anotar(tx, { id: user.id, farmaciaId: turno.farmaciaId }, {
         tipo: 'TURNO_CERRADO',
         descripcion:
           `Hizo el corte de caja: debía haber ${pesos(resumen.efectivoEsperado)} en efectivo y contó ${pesos(dto.efectivoContado)}` +
-          (diferencia === 0
-            ? ' (cuadró exacto)'
-            : diferencia < 0
-              ? ` (faltaron ${pesos(-diferencia / 100)})`
-              : ` (sobraron ${pesos(diferencia / 100)})`) +
+          comoQuedo(diferencia) +
+          (diferenciaTarjeta === null
+            ? ''
+            : `. Con tarjeta: la app dice ${pesos(resumen.tarjeta)} y la terminal ${pesos(dto.tarjetaTerminal!)}` +
+              (diferenciaTarjeta === 0 ? ' (cuadró)' : ` (diferencia de ${pesos(Math.abs(diferenciaTarjeta) / 100)})`)) +
           (dto.nota ? `. Nota: ${dto.nota}` : ''),
         monto: aPesos(diferencia),
       });
@@ -188,6 +199,8 @@ export class CajaService {
         cerradoEn: cerrado.cerradoEn,
         efectivoContado: cerrado.efectivoContado,
         diferencia: aPesos(aCentavos(dto.efectivoContado) - aCentavos(resumen.efectivoEsperado)),
+        tarjetaTerminal: cerrado.tarjetaTerminal,
+        diferenciaTarjeta: diferenciaTarjeta === null ? null : aPesos(diferenciaTarjeta),
         nota: cerrado.notaCierre,
       };
     });
@@ -279,6 +292,23 @@ export class CajaService {
         throw new BadRequestException('Si la receta se regresa al cliente, escribe el domicilio del médico');
       }
 
+      // Lo que la farmacia configuró: qué formas de pago acepta y si pide el número del voucher.
+      const ajustes = await ajustesDe(tx, farmaciaId);
+      const forma = { EFECTIVO: 'efectivo', TARJETA: 'tarjeta', TRANSFERENCIA: 'transferencia' } as const;
+      if (!ajustes.formasPago[forma[dto.formaPago]]) {
+        throw new BadRequestException(`Esta farmacia no acepta pagos con ${forma[dto.formaPago]}`);
+      }
+      const pedir =
+        dto.formaPago === 'TARJETA' ? ajustes.autorizacionTarjeta : dto.formaPago === 'TRANSFERENCIA' ? ajustes.referenciaTransferencia : 'NO';
+      const referenciaPago = pedir === 'NO' ? null : dto.referencia;
+      if (pedir === 'OBLIGATORIO' && !referenciaPago) {
+        throw new BadRequestException(
+          dto.formaPago === 'TARJETA'
+            ? 'Escribe el número de autorización que viene en el voucher'
+            : 'Escribe la referencia o clave de rastreo de la transferencia',
+        );
+      }
+
       let efectivoRecibido: string | null = null;
       let cambio: string | null = null;
       if (dto.formaPago === 'EFECTIVO') {
@@ -306,6 +336,7 @@ export class CajaService {
           formaPago: dto.formaPago,
           efectivoRecibido,
           cambio,
+          referenciaPago,
           recetaId: dto.recetaId,
         })
         .returning({ id: ventas.id });
@@ -342,7 +373,7 @@ export class CajaService {
       const piezas = renglones.reduce((n, r) => n + r.cantidad, 0);
       await anotar(tx, { id: user.id, farmaciaId }, {
         tipo: 'VENTA',
-        descripcion: `Cobró la venta ${folio} por ${pesos(aPesos(totalCentavos))} ${textoFormaPago(dto.formaPago)} (${piezasTexto(piezas)})`,
+        descripcion: `Cobró la venta ${folio} por ${pesos(aPesos(totalCentavos))} ${textoFormaPago(dto.formaPago)}${referenciaPago ? ` (${dto.formaPago === 'TARJETA' ? 'autorización' : 'referencia'} ${referenciaPago})` : ''} (${piezasTexto(piezas)})`,
         monto: aPesos(totalCentavos),
         ventaId: venta.id,
       });
@@ -387,6 +418,7 @@ export class CajaService {
         formaPago: ventas.formaPago,
         efectivoRecibido: ventas.efectivoRecibido,
         cambio: ventas.cambio,
+        referenciaPago: ventas.referenciaPago,
         estado: ventas.estado,
         motivoCancelacion: ventas.motivoCancelacion,
         cajero: usuarios.nombre,
@@ -428,6 +460,7 @@ export class CajaService {
       farmacia: { ...farmacia, logoVersion: versionLogo(logoActualizadoEn) },
       items,
       antibioticos: antibioticos ?? null,
+      pieTicket: (await ajustesDe(this.db, farmaciaId)).pieTicket,
     };
   }
 
@@ -586,6 +619,7 @@ export class CajaService {
         creadoEn: ventas.creadoEn,
         total: ventas.total,
         formaPago: ventas.formaPago,
+        referenciaPago: ventas.referenciaPago,
         estado: ventas.estado,
         motivoCancelacion: ventas.motivoCancelacion,
         cajero: usuarios.nombre,

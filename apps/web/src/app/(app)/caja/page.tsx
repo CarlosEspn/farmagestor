@@ -10,6 +10,7 @@ import { folioDeCodigo, type RecetaCaja } from "@/lib/consultorio";
 import { aCentavos, FORMAS_PAGO, fechaHora, hora, pesos, type FormaPago } from "@/lib/dinero";
 import { descripcion, ubicacion } from "@/lib/productos";
 import { fechaLarga, hoy } from "@/lib/suscripcion";
+import { useAjustes, type Ajustes } from "@/lib/configuracion";
 import { imprimirTicketAqui, ponerTicketAutomatico, ticketAutomatico, useTicketAutomatico } from "@/lib/ticket-automatico";
 import { textoError } from "@/lib/use-mensaje";
 
@@ -47,6 +48,15 @@ function Caja() {
 
 function AbrirTurno({ onAbierto }: { onAbierto: (t: Turno) => void }) {
   const [fondo, setFondo] = useState("");
+  const { ajustes, cargada } = useAjustes();
+  // Si la farmacia tiene un fondo sugerido, ya viene escrito (se puede cambiar).
+  const sugerido = useRef(false);
+  useEffect(() => {
+    if (cargada && !sugerido.current && ajustes.fondoSugerido !== null) {
+      sugerido.current = true;
+      setFondo((f) => (f === "" ? String(ajustes.fondoSugerido) : f));
+    }
+  }, [cargada, ajustes.fondoSugerido]);
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -121,6 +131,16 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
   // Copia al día del carrito: con el lector llegan varios códigos casi juntos y cada uno debe ver lo que agregó el anterior.
   const carritoRef = useRef<Renglon[]>([]);
   const [formaPago, setFormaPago] = useState<FormaPago>("EFECTIVO");
+  const { ajustes } = useAjustes();
+  // Solo las formas de pago que acepta la farmacia; si la elegida ya no está, se usa la primera.
+  const formasActivas = FORMAS_PAGO.filter((f) => ajustes.formasPago[CLAVE_PAGO[f.valor]]);
+  const primeraForma = formasActivas[0]?.valor ?? "EFECTIVO";
+  useEffect(() => {
+    if (!formasActivas.some((f) => f.valor === formaPago)) setFormaPago(primeraForma);
+  }, [formasActivas, formaPago, primeraForma]);
+  // Número de autorización del voucher o referencia de la transferencia, según lo que pida la farmacia.
+  const [referencia, setReferencia] = useState("");
+  const pedirReferencia = pideReferencia(ajustes, formaPago);
   const [recibido, setRecibido] = useState("");
   const [receta, setReceta] = useState(recetaVacia);
   // Doctores de la farmacia y médicos que ya se anotaron, para no escribir sus datos cada vez.
@@ -159,6 +179,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     carrito.length > 0 &&
     !enviando &&
     (formaPago !== "EFECTIVO" || (recibido !== "" && recibidoC >= totalC)) &&
+    (pedirReferencia !== "OBLIGATORIO" || referencia.trim() !== "") &&
     (antibioticos.length === 0 || recetaCompleta);
 
   const cargarMedicos = useCallback(() => {
@@ -414,6 +435,7 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
           items: carrito.map((r) => ({ productoId: r.producto.id, cantidad: r.cantidad })),
           formaPago,
           efectivoRecibido: formaPago === "EFECTIVO" ? recibidoC / 100 : null,
+          referencia: pedirReferencia === "NO" ? null : referencia.trim() || null,
           receta:
             antibioticos.length > 0
               ? {
@@ -454,7 +476,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
     cambiarCarrito(() => []);
     cambiarTexto(inicial);
     setRecibido("");
-    setFormaPago("EFECTIVO");
+    setReferencia("");
+    setFormaPago(primeraForma);
     setReceta(recetaVacia());
     setRecetaCargada(null);
     setNoAgregados([]);
@@ -702,8 +725,8 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
 
           <fieldset>
             <legend className="mb-2 text-[14px] font-semibold text-tinta">Forma de pago</legend>
-            <div className="grid grid-cols-3 gap-2">
-              {FORMAS_PAGO.map((f) => (
+            <div className={`grid gap-2 ${["grid-cols-1", "grid-cols-2", "grid-cols-3"][formasActivas.length - 1] ?? "grid-cols-3"}`}>
+              {formasActivas.map((f) => (
                 <button
                   key={f.valor}
                   type="button"
@@ -721,6 +744,25 @@ function PuntoDeVenta({ turno, onSinTurno }: { turno: Turno; onSinTurno: () => P
               ))}
             </div>
           </fieldset>
+
+          {pedirReferencia !== "NO" && (
+            <Campo
+              etiqueta={`${formaPago === "TARJETA" ? "Número de autorización" : "Referencia o clave de rastreo"}${
+                pedirReferencia === "OPCIONAL" ? " (opcional)" : ""
+              }`}
+              ayuda={formaPago === "TARJETA" ? "Viene en el voucher de la terminal." : "Viene en el comprobante de la transferencia."}
+            >
+              <Entrada
+                value={referencia}
+                onChange={(e) => setReferencia(e.target.value)}
+                maxLength={40}
+                autoComplete="off"
+                inputMode={formaPago === "TARJETA" ? "numeric" : "text"}
+                placeholder={formaPago === "TARJETA" ? "Ej. 123456" : ""}
+                className="h-12 text-[18px]"
+              />
+            </Campo>
+          )}
 
           {formaPago === "EFECTIVO" && (
             <div className="flex flex-col gap-2">
@@ -1079,6 +1121,18 @@ const recetaVacia = () => ({
   medicoDomicilio: "",
 });
 
+/** Cómo se llama cada forma de pago en la configuración. */
+const CLAVE_PAGO: Record<FormaPago, keyof Ajustes["formasPago"]> = {
+  EFECTIVO: "efectivo",
+  TARJETA: "tarjeta",
+  TRANSFERENCIA: "transferencia",
+};
+
+/** Si con esta forma de pago se pide el número del voucher o la referencia. */
+function pideReferencia(a: Ajustes, f: FormaPago) {
+  return f === "TARJETA" ? a.autorizacionTarjeta : f === "TRANSFERENCIA" ? a.referenciaTransferencia : "NO";
+}
+
 const ICONO_PAGO: Record<FormaPago, NombreIcono> = {
   EFECTIVO: "efectivo",
   TARJETA: "tarjeta",
@@ -1138,6 +1192,11 @@ function VentaCobrada({
           <p className="font-titulo text-[42px] leading-tight font-bold text-existe">{pesos(venta.cambio)}</p>
           <p className="text-[14px] text-grafito">Pagó con {pesos(venta.efectivoRecibido!)}</p>
         </div>
+      )}
+      {venta.referenciaPago && (
+        <p className="mt-3 text-[15px] text-grafito">
+          {venta.formaPago === "TARJETA" ? "Autorización" : "Referencia"}: <span className="font-semibold text-tinta">{venta.referenciaPago}</span>
+        </p>
       )}
       {venta.antibioticos && (
         <div className="mt-6 rounded-2xl border border-minimo/40 bg-minimo/10 px-5 py-4 text-left">

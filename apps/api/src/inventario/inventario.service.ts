@@ -3,6 +3,7 @@ import { and, asc, desc, eq, getTableColumns, gt, gte, ilike, inArray, isNull, l
 import type { SessionUser } from '../auth/session.js';
 import { anotar, nombreProducto, pesos } from '../bitacora/bitacora.js';
 import { aCentavos, aPesos, farmaciaDe } from '../common/dinero.js';
+import { ajustesDe } from '../configuracion/ajustes.js';
 import { enRango, rango } from '../common/rango.js';
 import { DB, isUniqueViolation, type Database } from '../db/db.module.js';
 import {
@@ -615,15 +616,18 @@ export class InventarioService {
 
   /** Para el aviso del Inicio: cuántos lotes ya caducaron y cuántos caducan en los próximos 3 meses. */
   async resumenCaducidades(user: SessionUser) {
+    // "Por caducar" = dentro de los meses de aviso que eligió la farmacia (3 si no ha elegido).
+    const { mesesCaducidad } = await ajustesDe(this.db, farmaciaDe(user));
+    const limite = finDeMes(sumarMeses(hoy(), mesesCaducidad).slice(0, 7));
     const [r] = await this.db
       .select({
         caducados: sql<number>`count(*) filter (where ${lotes.caduca} < ${hoy()}::date)::int`,
         piezasCaducadas: sql<number>`coalesce(sum(${lotes.existencia}) filter (where ${lotes.caduca} < ${hoy()}::date), 0)::int`,
-        porCaducar: sql<number>`count(*) filter (where ${lotes.caduca} >= ${hoy()}::date and ${lotes.caduca} <= ${finDeMes(sumarMeses(hoy(), 3).slice(0, 7))}::date)::int`,
+        porCaducar: sql<number>`count(*) filter (where ${lotes.caduca} >= ${hoy()}::date and ${lotes.caduca} <= ${limite}::date)::int`,
       })
       .from(lotes)
       .where(and(eq(lotes.farmaciaId, farmaciaDe(user)), gt(lotes.existencia, 0)));
-    return r;
+    return { ...r, mesesCaducidad };
   }
 
   /**

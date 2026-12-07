@@ -38,6 +38,9 @@ export interface Turno {
 export interface Corte extends Turno {
   efectivoContado: string;
   diferencia: string;
+  /** Lo que decía el reporte de la terminal (si se cuadró). */
+  tarjetaTerminal: string | null;
+  diferenciaTarjeta: string | null;
   nota: string | null;
 }
 
@@ -58,6 +61,10 @@ export interface Ticket {
   items: { descripcion: string; cantidad: number; precioUnitario: string; subtotal: string }[];
   /** Número del libro de antibióticos y si la farmacia se quedó con la receta. */
   antibioticos: { numero: number; retenida: boolean } | null;
+  /** Número de autorización del voucher (tarjeta) o referencia (transferencia). */
+  referenciaPago: string | null;
+  /** Mensaje al pie del ticket que eligió la farmacia (si no, el de siempre). */
+  pieTicket: string | null;
 }
 
 /** Médicos para elegir al vender un antibiótico. */
@@ -74,6 +81,8 @@ export interface VentaResumen {
   creadoEn: string;
   total: string;
   formaPago: FormaPago;
+  /** Número de autorización (tarjeta) o referencia (transferencia), si se anotó. */
+  referenciaPago: string | null;
   estado: "PAGADA" | "CANCELADA";
   motivoCancelacion: string | null;
   cajero: string;

@@ -209,7 +209,7 @@ describe('caducidades, lotes y ubicación', () => {
     const seis = await gerente('GET', '/productos/caducidades?meses=12');
     assert.equal(seis.body.length, 4);
     const resumen = await gerente('GET', '/productos/caducidades/resumen');
-    assert.deepEqual(resumen.body, { caducados: 2, piezasCaducadas: 7, porCaducar: 1 });
+    assert.deepEqual(resumen.body, { caducados: 2, piezasCaducadas: 7, porCaducar: 1, mesesCaducidad: 3 });
     assert.equal((await cajero('GET', '/productos/caducidades')).status, 403);
   });
 

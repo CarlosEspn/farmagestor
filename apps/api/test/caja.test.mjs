@@ -238,11 +238,13 @@ describe('inventario y caja', () => {
   });
 
   test('corte de caja', async () => {
-    const r = await cajero('POST', '/caja/turno/cerrar', { efectivoContado: 500 });
+    // Cuadrar la terminal viene apagado, pero si se escribe lo que dice, se compara.
+    const r = await cajero('POST', '/caja/turno/cerrar', { efectivoContado: 500, tarjetaTerminal: 120 });
     assert.equal(r.status, 201);
     assert.equal(r.body.efectivoEsperado, '500.00'); // la venta en efectivo se canceló
     assert.equal(r.body.tarjeta, '120.00');
     assert.equal(r.body.diferencia, '0.00');
+    assert.equal(r.body.diferenciaTarjeta, '0.00');
     assert.equal((await cajero('GET', '/caja/turno')).body, null);
   });
 });

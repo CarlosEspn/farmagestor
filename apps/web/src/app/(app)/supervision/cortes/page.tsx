@@ -39,7 +39,7 @@ function Cortes() {
       <EncabezadoSupervision
         actual="/supervision/cortes"
         titulo="Cortes de caja"
-        descripcion="Cada turno: a qué hora abrió y cerró, cuánto vendió, cuánto efectivo debía haber y cuánto contó el cajero."
+        descripcion="Cada turno: a qué hora abrió y cerró, cuánto vendió, cuánto efectivo debía haber y cuánto contó el cajero, y si la terminal cuadró con lo cobrado con tarjeta."
         filtros={filtros}
       />
       {filtros && <BarraFiltros filtros={filtros} cambiar={cambiar} empleados={empleados} roles={["GERENTE", "CAJERO"]} />}
@@ -89,6 +89,14 @@ function Cortes() {
                     <p className="text-[15px]">
                       Contó <b className="text-tinta">{pesos(t.efectivoContado)}</b> en efectivo.
                       {t.nota && <span className="text-grafito"> Nota: {t.nota}</span>}
+                    </p>
+                  )}
+                  {t.tarjetaTerminal !== null && t.diferenciaTarjeta !== null && (
+                    <p className={`text-[15px] ${Number(t.diferenciaTarjeta) === 0 ? "text-texto" : "font-semibold text-agotado"}`}>
+                      La terminal dijo <b>{pesos(t.tarjetaTerminal)}</b> con tarjeta
+                      {Number(t.diferenciaTarjeta) === 0
+                        ? ": cuadró con la app."
+                        : `: ${pesos(Math.abs(Number(t.diferenciaTarjeta)))} ${Number(t.diferenciaTarjeta) > 0 ? "más" : "menos"} de lo que se cobró con tarjeta en la app.`}
                     </p>
                   )}
                 </Panel>

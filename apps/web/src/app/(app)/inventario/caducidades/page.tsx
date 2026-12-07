@@ -6,6 +6,7 @@ import { PestanasInventario, useContadores } from "@/components/inventario-pesta
 import { Aviso, Boton, Campo, claseOpcion, Entrada, Etiqueta, GrupoOpciones, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
 import { descripcion, estadoCaducidad, limiteMeses, mesCaducidad, ubicacion, type Ubicacion } from "@/lib/productos";
+import { useAjustes } from "@/lib/configuracion";
 import { hoy } from "@/lib/suscripcion";
 import { useLista } from "@/lib/use-lista";
 import { textoError, useMensaje } from "@/lib/use-mensaje";
@@ -25,11 +26,7 @@ interface LoteCaducidad {
   };
 }
 
-const PLAZOS = [
-  { meses: 1, nombre: "1 mes" },
-  { meses: 3, nombre: "3 meses" },
-  { meses: 6, nombre: "6 meses" },
-];
+const PLAZOS = [1, 2, 3, 6].map((m) => ({ meses: m, nombre: m === 1 ? "1 mes" : `${m} meses` }));
 
 export default function CaducidadesPage() {
   return (
@@ -41,7 +38,10 @@ export default function CaducidadesPage() {
 
 /** Lo caducado (para sacarlo) y lo que caduca pronto (para venderlo primero o devolverlo). */
 function Caducidades() {
-  const [meses, setMeses] = useState(3);
+  const { ajustes, cargada } = useAjustes();
+  // Empieza con los meses de aviso de la farmacia; se pueden ver otros plazos.
+  const [elegidos, setMeses] = useState<number | null>(null);
+  const meses = elegidos ?? (cargada ? ajustes.mesesCaducidad : 3);
   const { datos, error, recargar } = useLista<LoteCaducidad>(`/productos/caducidades?meses=${meses}`);
   const contadores = useContadores(datos);
   const [mensaje, setMensaje] = useMensaje(6000);
@@ -114,6 +114,7 @@ function Caducidades() {
           nota="No se pueden vender. Sácalos del inventario cuando los retires del anaquel."
           lotes={caducados}
           hoyStr={h}
+          mesesAviso={ajustes.mesesCaducidad}
           onBaja={async (texto) => {
             setMensaje({ tipo: "ok", texto });
             await recargar();
@@ -126,6 +127,7 @@ function Caducidades() {
           nota="La caja ya los vende primero. Acomódalos al frente del anaquel."
           lotes={pronto}
           hoyStr={h}
+          mesesAviso={ajustes.mesesCaducidad}
           onBaja={async (texto) => {
             setMensaje({ tipo: "ok", texto });
             await recargar();
@@ -141,12 +143,14 @@ function Seccion({
   nota,
   lotes,
   hoyStr,
+  mesesAviso,
   onBaja,
 }: {
   titulo: string;
   nota: string;
   lotes: LoteCaducidad[];
   hoyStr: string;
+  mesesAviso: number;
   onBaja: (texto: string) => Promise<void>;
 }) {
   const piezas = lotes.reduce((s, l) => s + l.existencia, 0);
@@ -173,7 +177,7 @@ function Seccion({
           </thead>
           <tbody className="divide-y divide-linea">
             {lotes.map((l) => (
-              <FilaCaducidad key={l.id} lote={l} hoyStr={hoyStr} onBaja={onBaja} />
+              <FilaCaducidad key={l.id} lote={l} hoyStr={hoyStr} mesesAviso={mesesAviso} onBaja={onBaja} />
             ))}
           </tbody>
         </table>
@@ -182,13 +186,23 @@ function Seccion({
   );
 }
 
-function FilaCaducidad({ lote: l, hoyStr, onBaja }: { lote: LoteCaducidad; hoyStr: string; onBaja: (texto: string) => Promise<void> }) {
+function FilaCaducidad({
+  lote: l,
+  hoyStr,
+  mesesAviso,
+  onBaja,
+}: {
+  lote: LoteCaducidad;
+  hoyStr: string;
+  mesesAviso: number;
+  onBaja: (texto: string) => Promise<void>;
+}) {
   const [abierto, setAbierto] = useState(false);
   const [piezas, setPiezas] = useState(String(l.existencia));
   const [motivo, setMotivo] = useState(l.caducado ? "Caducado" : "Devuelto al proveedor");
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const estado = estadoCaducidad(l.caduca, hoyStr, limiteMeses(hoyStr, 3));
+  const estado = estadoCaducidad(l.caduca, hoyStr, limiteMeses(hoyStr, mesesAviso));
   const nombre = descripcion(l.producto);
 
   async function sacar(e: FormEvent) {

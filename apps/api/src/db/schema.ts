@@ -52,6 +52,8 @@ export const farmacias = pgTable('farmacias', {
   ultimoRegistroAntibiotico: integer('ultimo_registro_antibiotico').notNull().default(0),
   // Último folio de pedido a proveedores.
   ultimoPedido: integer('ultimo_pedido').notNull().default(0),
+  // Cómo trabaja la farmacia (formas de pago, corte, ticket, avisos). Lo que falte toma su valor de siempre.
+  ajustes: jsonb('ajustes').notNull().default({}),
   creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -199,6 +201,9 @@ export const turnosCaja = pgTable(
     cerradoEn: timestamp('cerrado_en', { withTimezone: true }),
     efectivoEsperado: numeric('efectivo_esperado', { precision: 10, scale: 2 }),
     efectivoContado: numeric('efectivo_contado', { precision: 10, scale: 2 }),
+    // Lo que dice el reporte de la terminal bancaria al hacer el corte (para cuadrar lo cobrado con tarjeta).
+    tarjetaEsperada: numeric('tarjeta_esperada', { precision: 10, scale: 2 }),
+    tarjetaTerminal: numeric('tarjeta_terminal', { precision: 10, scale: 2 }),
     notaCierre: text('nota_cierre'),
   },
   (t) => [
@@ -229,6 +234,8 @@ export const ventas = pgTable(
     formaPago: formaPagoEnum('forma_pago').notNull(),
     efectivoRecibido: numeric('efectivo_recibido', { precision: 10, scale: 2 }),
     cambio: numeric('cambio', { precision: 10, scale: 2 }),
+    // Número de autorización del voucher (tarjeta) o referencia / clave de rastreo (transferencia).
+    referenciaPago: text('referencia_pago'),
     // Si se surtió una receta del consultorio, de cuál.
     recetaId: uuid('receta_id').references(() => recetas.id),
     estado: estadoVentaEnum('estado').notNull().default('PAGADA'),

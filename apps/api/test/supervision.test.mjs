@@ -109,7 +109,7 @@ describe('supervisión del gerente', () => {
     // Un producto de otra farmacia no se anota.
     const ajeno = (await otroGerente('POST', '/productos', { nombre: 'Ajeno', precio: 10, existencia: 1, stockMinimo: 1 })).body;
     assert.equal((await cajera('POST', '/caja/quitados', { motivo: 'QUITADO', items: [{ productoId: ajeno.id, cantidad: 1 }] })).status, 201);
-    assert.equal((await cajera('POST', '/caja/turno/cerrar', { efectivoContado: 530 })).status, 201); // faltaron $10
+    assert.equal((await cajera('POST', '/caja/turno/cerrar', { efectivoContado: 530, tarjetaTerminal: 25 })).status, 201); // faltaron $10
 
     assert.equal((await cajero2('POST', '/caja/turno', { fondoInicial: 300 })).status, 201);
     await cajero2('POST', '/caja/ventas', { items: [{ productoId: prod.para.id, cantidad: 1 }], formaPago: 'TRANSFERENCIA' });

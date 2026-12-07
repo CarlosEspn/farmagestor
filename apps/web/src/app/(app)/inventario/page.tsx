@@ -19,6 +19,7 @@ import { SoloPara } from "@/components/permiso";
 import { Aviso, Boton, Campo, Encabezado, Entrada, Etiqueta, Panel, Selector } from "@/components/ui";
 import { api } from "@/lib/api";
 import { fechaHora, pesos } from "@/lib/dinero";
+import { useAjustes } from "@/lib/configuracion";
 import type { Proveedor } from "@/lib/pedidos";
 import {
   costoPromedio,
@@ -246,7 +247,9 @@ function FilaProducto({
   const detalle = [p.sustanciaActiva, p.concentracion, p.presentacion].filter(Boolean).join(", ");
   const donde = ubicacion(p);
   const h = hoy();
-  const caducidad = p.proximaCaducidad ? estadoCaducidad(p.proximaCaducidad, h, limiteMeses(h, 3)) : null;
+  const { ajustes } = useAjustes();
+  // Ámbar si caduca dentro de los meses de aviso de la farmacia.
+  const caducidad = p.proximaCaducidad ? estadoCaducidad(p.proximaCaducidad, h, limiteMeses(h, ajustes.mesesCaducidad)) : null;
 
   return (
     <li>
@@ -499,7 +502,8 @@ function Lotes({ producto: p, onCambio }: { producto: Producto; onCambio: () => 
   }, [recargar]);
   const [mensaje, setMensaje] = useMensaje(6000);
   const h = hoy();
-  const tres = limiteMeses(h, 3);
+  const { ajustes } = useAjustes();
+  const tres = limiteMeses(h, ajustes.mesesCaducidad);
 
   async function despues(texto: string) {
     setMensaje({ tipo: "ok", texto });

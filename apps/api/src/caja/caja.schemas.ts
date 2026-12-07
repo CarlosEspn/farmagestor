@@ -11,6 +11,11 @@ export type AbrirTurnoDto = z.infer<typeof abrirTurnoSchema>;
 
 export const cerrarTurnoSchema = z.object({
   efectivoContado: dinero('Escribe cuánto efectivo contaste'),
+  /** El total que dice el reporte de la terminal bancaria (para cuadrar lo cobrado con tarjeta). */
+  tarjetaTerminal: dinero('Escribe el total de la terminal')
+    .optional()
+    .nullable()
+    .transform((v) => v ?? null),
   nota: textoOpcional(300),
 });
 export type CerrarTurnoDto = z.infer<typeof cerrarTurnoSchema>;
@@ -29,6 +34,8 @@ export const ventaSchema = z.object({
     .max(200, 'Son demasiados productos en una venta'),
   formaPago: z.enum(FORMAS_PAGO, 'Elige la forma de pago'),
   efectivoRecibido: dinero('Escribe con cuánto pagan').optional().nullable(),
+  /** Número de autorización del voucher (tarjeta) o referencia / clave de rastreo (transferencia). */
+  referencia: textoOpcional(40),
   /** Si se está surtiendo una receta del consultorio. */
   recetaId: z
     .uuid('Receta no válida')

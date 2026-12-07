@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { SessionUser } from '../auth/session.js';
 import { anotar, GRUPOS_EVENTO } from '../bitacora/bitacora.js';
@@ -8,6 +8,7 @@ import { enRango, rango, type Rango } from '../common/rango.js';
 import { ConsultorioService } from '../consultorio/consultorio.service.js';
 import { DB, type Database } from '../db/db.module.js';
 import { bitacora, consultas, detalleVenta, pacientes, productos, recetas, turnosCaja, usuarios, ventas } from '../db/schema.js';
+import { patronBusqueda } from '../inventario/inventario.service.js';
 import { diasEntre, ZONA_HORARIA } from '../suscripcion/fechas.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -152,10 +153,20 @@ export class SupervisionService {
 
   // ---------- Ventas ----------
 
-  async ventas(user: SessionUser, f: { desde?: string; hasta?: string; usuario?: string; estado?: string }) {
+  async ventas(user: SessionUser, f: { desde?: string; hasta?: string; usuario?: string; estado?: string; buscar?: string }) {
     const farmaciaId = farmaciaDe(user);
     const r = rango(f.desde, f.hasta);
-    const condiciones: SQL[] = [eq(ventas.farmaciaId, farmaciaId), enRango(ventas.creadoEn, r)];
+    const buscar = f.buscar?.trim().slice(0, 40);
+    // Al buscar un folio o un número de autorización no importan los días: se busca en todas las ventas.
+    const condiciones: SQL[] = [
+      eq(ventas.farmaciaId, farmaciaId),
+      buscar
+        ? or(
+            /^\d{1,9}$/.test(buscar) ? eq(ventas.folio, Number(buscar)) : sql`false`,
+            ilike(ventas.referenciaPago, patronBusqueda(buscar)),
+          )!
+        : enRango(ventas.creadoEn, r),
+    ];
     const usuario = idValido(f.usuario);
     if (usuario) condiciones.push(eq(ventas.usuarioId, usuario));
 
@@ -179,6 +190,7 @@ export class SupervisionService {
         creadoEn: ventas.creadoEn,
         total: ventas.total,
         formaPago: ventas.formaPago,
+        referenciaPago: ventas.referenciaPago,
         estado: ventas.estado,
         cajero: usuarios.nombre,
         cajeroId: usuarios.id,
@@ -229,6 +241,7 @@ export class SupervisionService {
         fondoInicial: turnosCaja.fondoInicial,
         efectivoEsperado: turnosCaja.efectivoEsperado,
         efectivoContado: turnosCaja.efectivoContado,
+        tarjetaTerminal: turnosCaja.tarjetaTerminal,
         nota: turnosCaja.notaCierre,
       })
       .from(turnosCaja)
@@ -266,6 +279,8 @@ export class SupervisionService {
         totalVendido: aPesos(efectivo + tarjeta + transferencia),
         efectivoEsperado: esperado,
         diferencia: t.efectivoContado !== null ? aPesos(aCentavos(t.efectivoContado) - aCentavos(esperado)) : null,
+        // Lo cobrado con tarjeta contra el reporte de la terminal (si se anotó en el corte).
+        diferenciaTarjeta: t.tarjetaTerminal !== null ? aPesos(aCentavos(t.tarjetaTerminal) - tarjeta) : null,
       };
     });
   }

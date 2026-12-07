@@ -109,6 +109,13 @@ export const SECCIONES: Seccion[] = [
     icono: "equipo",
     roles: ["GERENTE"],
   },
+  {
+    href: "/configuracion",
+    nombre: "Configuración",
+    descripcion: "Cómo trabaja tu farmacia: formas de pago, corte de caja, ticket y avisos",
+    icono: "ajustes",
+    roles: ["GERENTE"],
+  },
 ];
 
 export const seccionesDe = (rol: Rol) =>

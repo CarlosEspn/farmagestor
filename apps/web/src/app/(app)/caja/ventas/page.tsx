@@ -143,6 +143,7 @@ function FilaVenta({
         <div className="min-w-0 flex-1">
           <p className="text-[15px]">
             {v.piezas} {v.piezas === 1 ? "pieza" : "piezas"}, {nombreFormaPago(v.formaPago)}
+            {v.referenciaPago ? ` (${v.formaPago === "TARJETA" ? "aut." : "ref."} ${v.referenciaPago})` : ""}
           </p>
           <p className="text-[13px] text-grafito">Cobró {v.cajero}</p>
         </div>

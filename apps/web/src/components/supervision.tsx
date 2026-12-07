@@ -75,6 +75,8 @@ export interface VentaSupervision {
   creadoEn: string;
   total: string;
   formaPago: FormaPago;
+  /** Número de autorización (tarjeta) o referencia (transferencia), si se anotó. */
+  referenciaPago: string | null;
   estado: "PAGADA" | "CANCELADA";
   cajero: string;
   cajeroId: string;
@@ -100,6 +102,9 @@ export interface TurnoSupervision {
   efectivoEsperado: string;
   efectivoContado: string | null;
   diferencia: string | null;
+  /** Lo que dijo el reporte de la terminal en el corte, y contra lo cobrado con tarjeta. */
+  tarjetaTerminal: string | null;
+  diferenciaTarjeta: string | null;
   nota: string | null;
 }
 
