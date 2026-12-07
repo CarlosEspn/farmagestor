@@ -100,3 +100,19 @@ Son dos proyectos de Vercel que salen del mismo repositorio de GitHub: uno para 
 Cada vez que subas cambios a GitHub (`git push`), Vercel vuelve a desplegar los dos solo.
 Si cambias `API_URL`, hay que hacer Redeploy de las pantallas.
 
+
+## Respaldos
+
+Cada noche, a las 3:17 a.m., GitHub hace un respaldo cifrado de toda la base y lo guarda 30 días. Es gratis: usa como 1 minuto al día de los 2,000 que GitHub regala al mes y unos cuantos MB.
+
+**Activarlo (una sola vez).** En GitHub, en el repositorio: Settings > Secrets and variables > Actions > New repository secret. Crea estos dos:
+
+- `RESPALDO_DATABASE_URL`: la conexión de Neon. En Neon: tu proyecto > botón Connect > copia la que empieza con `postgresql://`.
+- `RESPALDO_CLAVE`: una contraseña larga que tú inventes. Guárdala en un lugar seguro: sin ella los respaldos no se pueden abrir.
+
+Luego, en la pestaña Actions > Respaldo diario > Run workflow, para probarlo. Si algún día falla, GitHub te manda un correo.
+
+**Si se pierde o se borra algo:**
+
+- Si pasó hace menos de 6 horas: en Neon > Restore es lo más rápido.
+- Si pasó antes: en Neon crea una rama nueva (Branches > New branch), copia su conexión y guárdala en GitHub como secreto `RESTAURAR_DATABASE_URL`. Luego Actions > Restaurar un respaldo > Run workflow > escribe la fecha (por ejemplo `2026-12-07`). Nunca se pone encima de la base de la app. Revisa los datos en esa rama y, si están bien, cambia `DATABASE_URL` en Vercel por esa conexión y haz Redeploy.

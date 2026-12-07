@@ -1,0 +1,49 @@
+# Respaldo de toda la base de datos, cifrado, todos los días.
+# Cada respaldo se guarda 30 días en GitHub (pestaña Actions > Respaldo diario > el día que quieras).
+# Necesita dos secretos en GitHub (Settings > Secrets and variables > Actions):
+#   RESPALDO_DATABASE_URL  la conexión de Neon (la misma DATABASE_URL que usa la app en Vercel)
+#   RESPALDO_CLAVE         una contraseña que tú inventas; sin ella el respaldo no se puede abrir
+name: Respaldo diario
+
+on:
+  schedule:
+    # Todos los días a las 3:17 a.m. de Colima (9:17 en hora UTC). GitHub a veces lo corre unos minutos tarde.
+    - cron: "17 9 * * *"
+  # Botón "Run workflow" para hacer uno en ese momento.
+  workflow_dispatch:
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Instalar pg_dump de la misma versión que la base
+        env:
+          BASE_URL: ${{ secrets.RESPALDO_DATABASE_URL }}
+        run: bash scripts/respaldo/instalar-cliente-postgres.sh
+
+      - name: Hacer el respaldo cifrado
+        id: respaldo
+        env:
+          RESPALDO_DATABASE_URL: ${{ secrets.RESPALDO_DATABASE_URL }}
+          RESPALDO_CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+        run: bash scripts/respaldo/hacer-respaldo.sh
+
+      - name: Guardar el respaldo 30 días
+        uses: actions/upload-artifact@v7
+        with:
+          name: respaldo-${{ steps.respaldo.outputs.fecha }}
+          path: respaldo/*.gpg
+          retention-days: 30
+          if-no-files-found: error
+          # Ya viene comprimido y cifrado.
+          compression-level: 0

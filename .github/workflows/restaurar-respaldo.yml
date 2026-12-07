@@ -1,0 +1,57 @@
+# Regresa el respaldo de un día a una base NUEVA (una rama nueva de Neon). Nunca toca la base de la app.
+# Se corre a mano: Actions > Restaurar un respaldo > Run workflow > escribe la fecha.
+# Además de RESPALDO_CLAVE y RESPALDO_DATABASE_URL, necesita el secreto:
+#   RESTAURAR_DATABASE_URL  la conexión de la rama nueva de Neon donde se va a poner el respaldo
+name: Restaurar un respaldo
+
+on:
+  workflow_dispatch:
+    inputs:
+      fecha:
+        description: "Fecha del respaldo (año-mes-día, por ejemplo 2026-12-07)"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  restaurar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Buscar el respaldo de esa fecha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FECHA: ${{ inputs.fecha }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! [[ "$FECHA" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "Escribe la fecha así: 2026-12-07" >&2
+            exit 1
+          fi
+          id=$(gh api "repos/$REPO/actions/artifacts?name=respaldo-$FECHA&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .id // empty')
+          if [ -z "$id" ]; then
+            echo "No hay respaldo del $FECHA. Se guardan solo los últimos 30 días." >&2
+            exit 1
+          fi
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > respaldo.zip
+          mkdir -p respaldo
+          unzip -q -o respaldo.zip -d respaldo
+          echo "ARCHIVO=$(find respaldo -name '*.gpg' | head -1)" >> "$GITHUB_ENV"
+
+      - name: Instalar pg_restore de la misma versión que la base nueva
+        env:
+          BASE_URL: ${{ secrets.RESTAURAR_DATABASE_URL }}
+        run: bash scripts/respaldo/instalar-cliente-postgres.sh
+
+      - name: Poner el respaldo en la base nueva
+        env:
+          RESPALDO_CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+          RESPALDO_DATABASE_URL: ${{ secrets.RESPALDO_DATABASE_URL }}
+          RESTAURAR_DATABASE_URL: ${{ secrets.RESTAURAR_DATABASE_URL }}
+        run: bash scripts/respaldo/restaurar-respaldo.sh

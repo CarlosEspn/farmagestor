@@ -1,0 +1,2 @@
+# Los scripts de respaldo corren en Linux (GitHub): siempre con saltos de línea de Linux.
+*.sh text eol=lf

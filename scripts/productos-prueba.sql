@@ -6,9 +6,9 @@
 -- pega todo y presiona Alt+X (ejecutar script).
 --
 -- Se guardan en la farmacia del gerente con usuario 'gerente'. Si tu
--- gerente de prueba tiene otro usuario, cámbialo en las DOS partes donde
--- dice lower('gerente'). No importan las mayúsculas: la app guarda los
--- usuarios en minúsculas y el script también los busca así.
+-- gerente es otro, cámbialo en las DOS partes donde dice 'gerente' entre
+-- comillas. Sirve su usuario (con el que entra a la app) o su nombre.
+-- No importan las mayúsculas.
 --
 -- Se puede correr varias veces: si un código de barras ya existe en esa
 -- farmacia, ese producto se salta (no se duplica).
@@ -18,10 +18,12 @@
 -- Incluye: 18 en su mínimo o abajo (salen en Por reabastecer),
 -- 4 agotados, 17 antibióticos y 2 desactivados.
 -- =====================================================================
-WITH farmacia AS (
-  SELECT farmacia_id AS id, id AS usuario_id
-  FROM usuarios
-  WHERE usuario = lower('gerente')
+WITH g AS (SELECT 'gerente'::text AS quien),  -- <== 1 de 2: usuario (o nombre) de tu gerente
+farmacia AS (
+  SELECT u.farmacia_id AS id, u.id AS usuario_id
+  FROM usuarios u, g
+  WHERE u.rol = 'GERENTE' AND (u.usuario = lower(g.quien) OR lower(u.nombre) LIKE lower(g.quien) || '%')
+  ORDER BY (u.usuario = lower(g.quien)) DESC
   LIMIT 1
 ),
 datos (nombre, sustancia_activa, concentracion, presentacion, categoria, codigo_barras, precio, existencia, stock_minimo, requiere_receta, es_antibiotico, activo) AS (
@@ -174,6 +176,12 @@ FROM nuevos n
 CROSS JOIN farmacia f
 WHERE n.existencia > 0;
 -- Para confirmar: cuántos productos tiene ahora esa farmacia.
+WITH g AS (SELECT 'gerente'::text AS quien)  -- <== 2 de 2: usuario (o nombre) de tu gerente
 SELECT count(*) AS productos_en_la_farmacia
 FROM productos
-WHERE farmacia_id = (SELECT farmacia_id FROM usuarios WHERE usuario = lower('gerente') LIMIT 1);
+WHERE farmacia_id = (
+  SELECT u.farmacia_id FROM usuarios u, g
+  WHERE u.rol = 'GERENTE' AND (u.usuario = lower(g.quien) OR lower(u.nombre) LIKE lower(g.quien) || '%')
+  ORDER BY (u.usuario = lower(g.quien)) DESC
+  LIMIT 1
+);
