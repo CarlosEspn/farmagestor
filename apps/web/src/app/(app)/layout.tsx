@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icono } from "@/components/iconos";
 import { LogoFarmacia } from "@/components/logo-farmacia";
 import { Marca } from "@/components/marca";
+import { usePildora, type Bordes } from "@/components/movimiento";
 import { Aviso, Contador } from "@/components/ui";
 import { api, NOMBRE_ROL } from "@/lib/api";
 import { dentroDe, EVENTO_CONTADORES, seccionesDe, type ClaveContador } from "@/lib/navegacion";
@@ -82,6 +83,132 @@ function Estructura({ children }: { children: React.ReactNode }) {
   const todas = secciones.flatMap((s) => [s.href, ...(s.hijos ?? []).map((h) => h.href)]);
   const actual = todas.filter((href) => dentroDe(pathname, href)).sort((a, b) => b.length - a.length)[0];
 
+  // ---- El resaltado que se desliza de una opción a otra ----
+  // El de la sección es una copia del menú, en blanco sobre azul, recortada al tamaño del resaltado:
+  // así las letras se ven bien aunque el resaltado vaya a medio camino.
+  const menu = useRef<HTMLDivElement>(null);
+  const capaPildora = useRef<HTMLDivElement>(null);
+  const sombraPildora = useRef<HTMLSpanElement>(null);
+  const subMenu = useRef<HTMLDivElement>(null);
+  const pildoraHijo = useRef<HTMLSpanElement>(null);
+  const yaPinto = useRef(false);
+  const [pildoraLista, setPildoraLista] = useState(false);
+
+  const pintarSeccion = useCallback((b: Bordes | null) => {
+    const capa = capaPildora.current;
+    const sombra = sombraPildora.current;
+    if (!capa || !sombra) return;
+    if (!b) {
+      capa.style.clipPath = "inset(0 0 100% 0)";
+      sombra.style.opacity = "0";
+      return;
+    }
+    capa.style.clipPath = `inset(${b.t}px ${b.r}px ${b.b}px ${b.l}px round 14px)`;
+    Object.assign(sombra.style, { top: `${b.t}px`, bottom: `${b.b}px`, left: `${b.l}px`, right: `${b.r}px`, opacity: "1" });
+    if (!yaPinto.current) {
+      yaPinto.current = true;
+      setPildoraLista(true);
+    }
+  }, []);
+
+  const pintarHijo = useCallback((b: Bordes | null) => {
+    const p = pildoraHijo.current;
+    if (!p) return;
+    if (!b) {
+      p.style.opacity = "0";
+      return;
+    }
+    Object.assign(p.style, { top: `${b.t}px`, bottom: `${b.b}px`, left: `${b.l}px`, right: `${b.r}px`, opacity: "1" });
+  }, []);
+
+  usePildora(menu, "[data-seccion-activa]", pintarSeccion, { deps: [pathname, secciones.length, menuAbierto] });
+  usePildora(subMenu, "[data-hijo-activo]", pintarHijo, { deps: [pathname, menuAbierto] });
+
+  /** Las opciones de adentro de una sección. "copia" es la versión que va dentro del resaltado (no se ve ni se toca). */
+  const filasHijos = (hijos: NonNullable<(typeof secciones)[number]["hijos"]>, copia: boolean) => (
+    <div ref={copia ? undefined : subMenu} className={`relative mt-1 ${copia ? "text-sobre-activo opacity-85" : ""}`}>
+      {!copia && (
+        <span ref={pildoraHijo} aria-hidden="true" className="pointer-events-none absolute rounded-xl bg-tinta-suave opacity-0" />
+      )}
+      <ul className="relative flex flex-col gap-0.5">
+        {hijos.map((h) => {
+          const activo = actual === h.href;
+          const clase = "flex min-h-9 items-center gap-2 rounded-xl pr-2 pl-11 text-[14px] font-semibold";
+          const contenido = (
+            <>
+              {h.nombre}
+              <span className="ml-auto">{contador(h.contador)}</span>
+            </>
+          );
+          return (
+            <li key={h.href}>
+              {copia ? (
+                <div className={clase}>{contenido}</div>
+              ) : (
+                <Link
+                  href={h.href}
+                  aria-current={activo ? "page" : undefined}
+                  data-hijo-activo={activo ? "" : undefined}
+                  className={`${clase} transition-colors ${
+                    activo
+                      ? pildoraLista
+                        ? "text-tinta"
+                        : "bg-tinta-suave text-tinta"
+                      : "text-grafito hover:bg-tinta-suave hover:text-tinta"
+                  }`}
+                >
+                  {contenido}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
+  const filaSeccion = (s: (typeof secciones)[number], copia: boolean) => {
+    const enSeccion = dentroDe(pathname, s.href);
+    const clase = "flex min-h-11 items-center gap-3 rounded-[14px] px-3 text-[15px] font-semibold";
+    const contenido = (
+      <>
+        <Icono nombre={s.icono} />
+        {s.nombre}
+        {s.etapa && <span className="ml-auto text-[12px] opacity-70">Pronto</span>}
+        {!enSeccion && avisoCerrada(s.hijos)}
+      </>
+    );
+    // Las opciones de adentro solo se ven estando en la sección, para que el menú no sea tan largo.
+    const hijos = s.hijos && enSeccion ? filasHijos(s.hijos, copia) : null;
+    if (copia) {
+      return (
+        <>
+          <div className={`${clase} text-sobre-activo`}>{contenido}</div>
+          {hijos}
+        </>
+      );
+    }
+    return (
+      <>
+        <Link
+          href={s.href}
+          aria-current={actual === s.href ? "page" : undefined}
+          data-seccion-activa={enSeccion ? "" : undefined}
+          className={`${clase} transition-colors ${
+            enSeccion
+              ? pildoraLista
+                ? "text-grafito"
+                : "bg-activo text-sobre-activo shadow-[0_8px_24px_var(--brillo-1)]"
+              : "text-grafito hover:bg-tinta-suave hover:text-tinta"
+          }`}
+        >
+          {contenido}
+        </Link>
+        {hijos}
+      </>
+    );
+  };
+
   return (
     <div className="min-h-screen md:grid md:grid-cols-[272px_minmax(0,1fr)] print:block">
       <aside className="sticky top-0 z-30 p-3 print:hidden md:h-screen md:p-4 md:pr-0">
@@ -107,50 +234,32 @@ function Estructura({ children }: { children: React.ReactNode }) {
           >
             {/* Si el menú no cabe, solo él se recorre: tu nombre y "Cerrar sesión" siempre se ven abajo. */}
             <nav aria-label="Menú principal" className="md:-mx-1 md:min-h-0 md:flex-1 md:overflow-y-auto md:px-1">
-              <ul className="flex flex-col gap-1">
-                {secciones.map((s) => {
-                  const enSeccion = dentroDe(pathname, s.href);
-                  return (
-                    <li key={`${s.href}-${s.nombre}`}>
-                      <Link
-                        href={s.href}
-                        aria-current={actual === s.href ? "page" : undefined}
-                        className={`flex min-h-11 items-center gap-3 rounded-[14px] px-3 text-[15px] font-semibold transition-colors ${
-                          enSeccion
-                            ? "bg-activo text-sobre-activo shadow-[0_8px_24px_var(--brillo-1)]"
-                            : "text-grafito hover:bg-tinta-suave hover:text-tinta"
-                        }`}
-                      >
-                        <Icono nombre={s.icono} />
-                        {s.nombre}
-                        {s.etapa && <span className="ml-auto text-[12px] opacity-70">Pronto</span>}
-                        {!enSeccion && avisoCerrada(s.hijos)}
-                      </Link>
-                      {/* Las opciones de adentro solo se ven estando en la sección, para que el menú no sea tan largo. */}
-                      {s.hijos && enSeccion && (
-                        <ul className="mt-1 flex flex-col gap-0.5">
-                          {s.hijos.map((h) => (
-                            <li key={h.href}>
-                              <Link
-                                href={h.href}
-                                aria-current={actual === h.href ? "page" : undefined}
-                                className={`flex min-h-9 items-center gap-2 rounded-xl pr-2 pl-11 text-[14px] font-semibold transition-colors ${
-                                  actual === h.href
-                                    ? "bg-tinta-suave text-tinta"
-                                    : "text-grafito hover:bg-tinta-suave hover:text-tinta"
-                                }`}
-                              >
-                                {h.nombre}
-                                <span className="ml-auto">{contador(h.contador)}</span>
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              <div ref={menu} className="relative">
+                <span
+                  ref={sombraPildora}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute rounded-[14px] opacity-0 shadow-[0_8px_24px_var(--brillo-1)]"
+                />
+                <ul className="relative flex flex-col gap-1">
+                  {secciones.map((s) => (
+                    <li key={`${s.href}-${s.nombre}`}>{filaSeccion(s, false)}</li>
+                  ))}
+                </ul>
+                {/* La copia en blanco sobre azul: solo se ve la parte que cubre el resaltado. */}
+                <div
+                  ref={capaPildora}
+                  aria-hidden="true"
+                  inert
+                  className="pointer-events-none absolute inset-0 bg-activo"
+                  style={{ clipPath: "inset(0 0 100% 0)" }}
+                >
+                  <ul className="flex flex-col gap-1">
+                    {secciones.map((s) => (
+                      <li key={`${s.href}-${s.nombre}`}>{filaSeccion(s, true)}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
             </nav>
 
             <div className="shrink-0">
@@ -194,7 +303,10 @@ function Estructura({ children }: { children: React.ReactNode }) {
             </Aviso>
           </div>
         )}
-        {children}
+        {/* Cada pantalla entra con un desvanecido corto; en la caja no, para que se sienta inmediata. */}
+        <div key={pathname} className={pathname.startsWith("/caja") ? undefined : "aparece"}>
+          {children}
+        </div>
       </main>
     </div>
   );

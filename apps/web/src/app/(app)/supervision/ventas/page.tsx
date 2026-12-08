@@ -110,7 +110,7 @@ function Ventas() {
             {buscar ? `Ventas con folio o autorización «${buscar}», de cualquier fecha` : textoRango(datos.desde, datos.hasta)}
           </p>
           <div className="mb-5 grid gap-3 sm:grid-cols-3">
-            <Cifra titulo="Vendido" valor={pesos(datos.resumen.vendido)} />
+            <Cifra titulo="Vendido" dinero={datos.resumen.vendido} />
             <Cifra titulo="Ventas cobradas" valor={datos.resumen.cobradas} />
             <Cifra
               titulo="Canceladas"

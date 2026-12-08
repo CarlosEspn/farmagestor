@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Icono } from "@/components/iconos";
 import { SoloPara } from "@/components/permiso";
+import { escalonado } from "@/components/movimiento";
 import { BarraFiltros, Cifra, EncabezadoSupervision, textoRango, useDatosSupervision, useFiltros } from "@/components/supervision";
 import { Aviso, Panel } from "@/components/ui";
 import { aCentavos, pesos } from "@/lib/dinero";
@@ -76,7 +77,7 @@ function Contenido({ datos }: { datos: Respuesta }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <Cifra
           titulo="Ganancia"
-          valor={pesos(t.ganancia)}
+          dinero={t.ganancia}
           tono={perdida ? "peligro" : "neutro"}
           detalle={
             t.margen === null
@@ -88,10 +89,10 @@ function Contenido({ datos }: { datos: Respuesta }) {
         />
         <Cifra
           titulo="Vendido"
-          valor={pesos(t.vendido)}
+          dinero={t.vendido}
           detalle={`${t.ventas} ${t.ventas === 1 ? "venta" : "ventas"}, ${t.piezas} ${t.piezas === 1 ? "pieza" : "piezas"}`}
         />
-        <Cifra titulo="Lo que te costó lo vendido" valor={pesos(t.costo)} detalle="Lo que pagaste por esas piezas" />
+        <Cifra titulo="Lo que te costó lo vendido" dinero={t.costo} detalle="Lo que pagaste por esas piezas" />
       </div>
 
       {t.piezasSinCosto > 0 && (
@@ -222,11 +223,15 @@ function GraficaGanancia({ datos }: { datos: Respuesta }) {
                   // Toda la columna recibe el mouse, no solo la barra (más fácil de atinarle).
                   <div key={p.clave} className="relative flex-1" onMouseEnter={() => setEncima(i)}>
                     {p.centavos !== 0 && (
+                      // Crecen al aparecer y, si cambias los días, pasan suave a su nueva altura.
                       <span
-                        className={`absolute inset-x-[12%] ${negativa ? "rounded-b-[4px] bg-agotado" : "rounded-t-[4px] bg-acento"} ${
-                          encima === i ? "opacity-100" : encima === null ? "opacity-90" : "opacity-55"
-                        }`}
-                        style={negativa ? { top: `${cero}%`, height: `${tamano}%` } : { bottom: `${100 - cero}%`, height: `${tamano}%` }}
+                        className={`crece-alto absolute inset-x-[12%] transition-[height,top,bottom,opacity] duration-500 ease-out ${
+                          negativa ? "origin-top rounded-b-[4px] bg-agotado" : "origin-bottom rounded-t-[4px] bg-acento"
+                        } ${encima === i ? "opacity-100" : encima === null ? "opacity-90" : "opacity-55"}`}
+                        style={{
+                          ...(negativa ? { top: `${cero}%`, height: `${tamano}%` } : { bottom: `${100 - cero}%`, height: `${tamano}%` }),
+                          ...escalonado(i, puntos.length),
+                        }}
                       />
                     )}
                     {encima === i && <Recuadro punto={p} izquierda={i < puntos.length / 2} />}
@@ -443,17 +448,17 @@ function Inventario({ inv }: { inv: Respuesta["inventario"] }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <Cifra
           titulo="Lo que pagaste por él"
-          valor={pesos(inv.valorCosto)}
+          dinero={inv.valorCosto}
           detalle={
             inv.sinCosto > 0
               ? `Sin contar ${inv.sinCosto} ${inv.sinCosto === 1 ? "producto" : "productos"} sin costo`
               : "Lo que te costó lo que hay"
           }
         />
-        <Cifra titulo="Si lo vendes todo" valor={pesos(inv.valorVenta)} detalle="A tus precios de hoy" />
+        <Cifra titulo="Si lo vendes todo" dinero={inv.valorVenta} detalle="A tus precios de hoy" />
         <Cifra
           titulo="Te quedaría de ganancia"
-          valor={pesos(ganancia / 100)}
+          dinero={ganancia / 100}
           detalle={inv.sinCosto > 0 ? "Solo de los productos con costo" : "Vendiéndolo todo a tus precios de hoy"}
         />
       </div>

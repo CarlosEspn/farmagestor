@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { NumeroAnimado, usePildora, type Bordes } from "@/components/movimiento";
 import { claseOpcion, Entrada, GrupoOpciones, Selector } from "@/components/ui";
 import { api, NOMBRE_ROL, type Rol } from "@/lib/api";
 import { aCentavos, hora, pesos, type FormaPago } from "@/lib/dinero";
@@ -321,6 +322,21 @@ export function EncabezadoSupervision({
   useEffect(() => {
     pestanas.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [actual]);
+
+  // El subrayado se desliza desde la pestaña anterior (se recuerda aunque cambie la pantalla).
+  const fila = useRef<HTMLDivElement>(null);
+  const subrayado = useRef<HTMLSpanElement>(null);
+  const pintar = useCallback((b: Bordes | null) => {
+    const s = subrayado.current;
+    if (!s) return;
+    if (!b) {
+      s.style.opacity = "0";
+      return;
+    }
+    Object.assign(s.style, { left: `${b.l}px`, right: `${b.r}px`, opacity: "1" });
+  }, []);
+  usePildora(fila, "[data-pestana-activa]", pintar, { eje: "horizontal", clave: "supervision", deps: [actual] });
+
   return (
     <>
       <header className="mb-5">
@@ -328,19 +344,27 @@ export function EncabezadoSupervision({
         <p className="mt-1.5 max-w-[70ch] text-[15px] text-grafito">{descripcion}</p>
       </header>
       {/* Pestañas subrayadas para cambiar de pantalla; los botones redondos de abajo son filtros. Se conservan los días elegidos. */}
-      <nav ref={pestanas} aria-label="Secciones de supervisión" className="mb-5 flex gap-1 overflow-x-auto border-b border-linea">
-        {PESTANAS.map((p) => (
-          <Link
-            key={p.href}
-            href={filtros ? ligaSupervision(p.href, filtros) : p.href}
-            aria-current={actual === p.href ? "page" : undefined}
-            className={`-mb-px shrink-0 border-b-2 px-3 pt-1 pb-2.5 text-[15px] font-semibold whitespace-nowrap transition-colors ${
-              actual === p.href ? "border-acento text-tinta" : "border-transparent text-grafito hover:border-linea hover:text-tinta"
-            }`}
-          >
-            {p.nombre}
-          </Link>
-        ))}
+      <nav ref={pestanas} aria-label="Secciones de supervisión" className="mb-5 overflow-x-auto">
+        <div ref={fila} className="relative flex w-max min-w-full gap-1 border-b border-linea">
+          {PESTANAS.map((p) => (
+            <Link
+              key={p.href}
+              href={filtros ? ligaSupervision(p.href, filtros) : p.href}
+              aria-current={actual === p.href ? "page" : undefined}
+              data-pestana-activa={actual === p.href ? "" : undefined}
+              className={`shrink-0 px-3 pt-1 pb-2.5 text-[15px] font-semibold whitespace-nowrap transition-colors ${
+                actual === p.href ? "text-tinta" : "text-grafito hover:text-tinta"
+              }`}
+            >
+              {p.nombre}
+            </Link>
+          ))}
+          <span
+            ref={subrayado}
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-px h-[2px] rounded-full bg-acento opacity-0"
+          />
+        </div>
       </nav>
     </>
   );
@@ -438,11 +462,15 @@ export function BarraFiltros({
 export function Cifra({
   titulo,
   valor,
+  dinero,
   detalle,
   tono = "neutro",
 }: {
   titulo: string;
-  valor: ReactNode;
+  /** Si es un número, sube desde cero al aparecer. */
+  valor?: ReactNode;
+  /** El valor es dinero (en pesos): sube igual, con su formato. */
+  dinero?: number | string;
   detalle?: ReactNode;
   tono?: "neutro" | "peligro" | "alerta";
 }) {
@@ -450,7 +478,15 @@ export function Cifra({
   return (
     <div className="vidrio flex flex-col gap-1 rounded-2xl px-5 py-4">
       <span className="text-[14px] font-semibold text-grafito">{titulo}</span>
-      <span className={`font-titulo text-[28px] leading-tight font-bold tracking-[-0.02em] ${color}`}>{valor}</span>
+      <span className={`font-titulo text-[28px] leading-tight font-bold tracking-[-0.02em] ${color}`}>
+        {dinero !== undefined ? (
+          <NumeroAnimado valor={Number(dinero)} formato={pesos} />
+        ) : typeof valor === "number" ? (
+          <NumeroAnimado valor={valor} />
+        ) : (
+          valor
+        )}
+      </span>
       {detalle && <span className="text-[13px] text-grafito">{detalle}</span>}
     </div>
   );

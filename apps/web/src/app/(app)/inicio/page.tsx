@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icono, type NombreIcono } from "@/components/iconos";
+import { escalonado, NumeroAnimado } from "@/components/movimiento";
 import type { Evento, Resumen } from "@/components/supervision";
 import { api } from "@/lib/api";
 import type { Turno, VentaResumen } from "@/lib/caja";
@@ -407,7 +408,7 @@ function TarjetaNumero({
         {titulo}
       </span>
       <span className="font-titulo text-[40px] leading-none font-bold tracking-[-0.03em] text-tinta">
-        {numero ?? "…"}
+        {typeof numero === "number" ? <NumeroAnimado valor={numero} /> : (numero ?? "…")}
       </span>
       <span className="text-[15px] leading-snug text-grafito">{texto}</span>
       <span className="mt-auto pt-2 text-[15px] font-bold text-acento group-hover:underline">{accion}</span>
@@ -450,7 +451,7 @@ function VentasDeHoy({ ventas, titulo }: { ventas: VentaResumen[] | null; titulo
       }
     >
       <p className="font-titulo text-[40px] leading-none font-bold tracking-[-0.03em] text-tinta md:text-[44px]">
-        {ventas ? pesos(total / 100) : "…"}
+        {ventas ? <NumeroAnimado valor={total / 100} formato={pesos} /> : "…"}
       </p>
       {ventas && pagadas.length === 0 ? (
         <p className="text-[15px] text-grafito">Todavía no hay ventas hoy. Aquí vas a ver cómo se reparten por hora.</p>
@@ -465,14 +466,15 @@ function VentasDeHoy({ ventas, titulo }: { ventas: VentaResumen[] | null; titulo
             }
             className="flex h-24 items-end gap-1.5"
           >
-            {horas.map((h) => (
+            {horas.map((h, i) => (
               <span
                 key={h.hora}
                 title={`${etiquetaHora(h.hora)}: ${pesos(h.centavos / 100)}`}
-                className="flex-1 rounded-md bg-acento"
+                className="crece-alto flex-1 origin-bottom rounded-md bg-acento transition-[height,opacity] duration-500 ease-out"
                 style={{
                   height: `${Math.max(6, (h.centavos / max) * 100)}%`,
                   opacity: h.centavos === 0 ? 0.18 : 0.35 + 0.65 * (h.centavos / max),
+                  ...escalonado(i, horas.length),
                 }}
               />
             ))}
@@ -500,14 +502,17 @@ function MasVendidos({ lista, titulo }: { lista: MasVendido[] | null; titulo: st
         <p className="text-[15px] text-grafito">Cuando haya ventas, aquí salen los productos que más salieron.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {lista.map((p) => (
+          {lista.map((p, i) => (
             <li key={p.productoId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
               <span className="truncate text-[15px] font-semibold">{p.nombre}</span>
               <span className="text-[15px] font-bold text-tinta">
                 {p.piezas} {p.piezas === 1 ? "pza" : "pzas"}
               </span>
               <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-linea/70">
-                <span className="block h-full rounded-full bg-acento" style={{ width: `${(p.piezas / max) * 100}%` }} />
+                <span
+                  className="crece-ancho block h-full origin-left rounded-full bg-acento"
+                  style={{ width: `${(p.piezas / max) * 100}%`, ...escalonado(i, lista.length) }}
+                />
               </span>
             </li>
           ))}
@@ -535,7 +540,7 @@ function ComoPagaron({ ventas, className = "" }: { ventas: VentaResumen[] | null
         <p className="text-[15px] text-grafito">Sin ventas todavía.</p>
       ) : (
         <>
-          <div aria-hidden className="flex h-3 gap-[3px] overflow-hidden rounded-full">
+          <div aria-hidden className="crece-ancho flex h-3 origin-left gap-[3px] overflow-hidden rounded-full">
             {formas
               .filter((f) => f.centavos > 0)
               .map((f) => (

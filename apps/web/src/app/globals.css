@@ -144,6 +144,32 @@ body::before {
   box-shadow: 0 14px 40px var(--brillo-1);
 }
 
+/* Las barras de las gráficas del gerente crecen al aparecer; el contenido de cada pantalla entra con un desvanecido corto. */
+@keyframes crecer-alto {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes crecer-ancho {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes aparecer {
+  from {
+    opacity: 0;
+  }
+}
+@utility crece-alto {
+  animation: crecer-alto 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@utility crece-ancho {
+  animation: crecer-ancho 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@utility aparece {
+  animation: aparecer 200ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

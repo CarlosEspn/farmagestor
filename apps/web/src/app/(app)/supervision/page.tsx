@@ -54,7 +54,7 @@ function ResumenEquipo() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Cifra
               titulo="Vendido"
-              valor={pesos(datos.totales.vendido)}
+              dinero={datos.totales.vendido}
               detalle={`${datos.totales.ventas} ${datos.totales.ventas === 1 ? "venta cobrada" : "ventas cobradas"}`}
             />
             <Cifra
